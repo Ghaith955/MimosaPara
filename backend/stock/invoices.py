@@ -1,11 +1,19 @@
-"""Factures client : création (sortie de stock FEFO) et annulation (remise en stock)."""
-from django.conf import settings
+"""Factures client : création (sortie de stock FEFO), annulation (remise en stock), QR code."""
+import base64
+import io
+import json
+
+import segno
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 
-from .models import Invoice, InvoiceLine, Lot, Product, StockMovement
-from .serializers import StockMovementSerializer
+from .audit import record
+from .company import company_block
+from .fiscal import format_mf, tax_breakdown
+from .inventory import first_message, put, take
+from .models import AuditLog, Client, CompanySettings, Invoice, InvoiceLine, Product, StockMovement
 
 
 def next_number():
@@ -22,58 +30,100 @@ def next_number():
 
 class InvoiceLineInput(serializers.Serializer):
     product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.filter(is_active=True))
-    quantity = serializers.IntegerField(min_value=1)
-    unit_price = serializers.DecimalField(max_digits=10, decimal_places=3, min_value=0, required=False)
+    quantity = serializers.IntegerField(min_value=1, error_messages={"min_value": "La quantité doit être supérieure à 0."})
+    unit_price = serializers.DecimalField(
+        max_digits=10, decimal_places=3, min_value=0, required=False,
+        error_messages={"min_value": "Le prix ne peut pas être négatif."},
+    )
 
 
 class InvoiceCreateSerializer(serializers.Serializer):
-    customer_name = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    client = serializers.PrimaryKeyRelatedField(queryset=Client.objects.all(), required=False, allow_null=True)
     note = serializers.CharField(max_length=200, required=False, allow_blank=True)
-    lines = InvoiceLineInput(many=True, allow_empty=False, max_length=100)
+    lines = InvoiceLineInput(many=True, allow_empty=False, max_length=100,
+                             error_messages={"empty": "Ajoutez au moins un produit."})
 
 
 @transaction.atomic
-def create_invoice(data):
+def create_invoice(data, user=None):
     invoice = Invoice.objects.create(
         number=next_number(),
-        customer_name=data.get("customer_name", ""),
+        client=data.get("client"),
         note=data.get("note", ""),
+        created_by=user,
     )
     for i, line in enumerate(data["lines"]):
         product = line["product"]
         price = line.get("unit_price", product.sale_price)
-        # Même règles qu'une vente saisie à la main : FEFO, jamais un lot périmé, pas de survente.
-        mv = StockMovementSerializer(data={
-            "product": product.id, "type": StockMovement.OUT, "reason": "sale",
-            "quantity": line["quantity"], "unit_price": price, "note": f"Facture {invoice.number}",
-        })
-        if not mv.is_valid():
-            detail = next(iter(mv.errors.values()))[0]
+        try:
+            # Vente : FEFO, jamais un lot périmé, jamais de stock négatif. Un mouvement SALE par lot.
+            take(product, line["quantity"], type=StockMovement.SALE, user=user, invoice=invoice,
+                 unit_price=price, note=f"Facture {invoice.number}")
+        except ValidationError as exc:
             # L'exception annule toute la facture : rien n'est sorti du stock.
-            raise serializers.ValidationError({"lines": [f"Ligne {i + 1} · {product.name} : {detail}"], "line": i})
-        mv.save(invoice=invoice)
-        InvoiceLine.objects.create(invoice=invoice, product=product, quantity=line["quantity"], unit_price=price)
+            raise ValidationError({"lines": [f"Ligne {i + 1} : {first_message(exc)}"], "line": i})
+        InvoiceLine.objects.create(invoice=invoice, product=product, quantity=line["quantity"],
+                                   unit_price=price, tva_rate=product.tva_rate)
     return invoice
 
 
 @transaction.atomic
-def cancel_invoice(invoice):
+def cancel_invoice(invoice, user=None):
+    """Annulation (admin) : chaque boîte vendue revient dans son lot d'origine (mouvements SALE_RETURN)."""
     invoice = Invoice.objects.select_for_update().get(pk=invoice.pk)
     if invoice.cancelled_at:
-        raise serializers.ValidationError({"detail": "Cette facture est déjà annulée."})
-    for mv in invoice.movements.filter(type=StockMovement.OUT).select_related("lot"):
+        raise ValidationError({"detail": "Cette facture est déjà annulée."})
+    for mv in invoice.movements.filter(type=StockMovement.SALE).select_related("lot", "product"):
         if mv.lot is None:
-            raise serializers.ValidationError({"detail": "Un lot de cette facture a été supprimé : annulation impossible."})
-        lot = Lot.objects.select_for_update().get(pk=mv.lot_id)
-        lot.quantity += mv.quantity
-        lot.save(update_fields=["quantity"])
-        StockMovement.objects.create(
-            product=mv.product, lot=lot, type=StockMovement.IN, reason="return", quantity=mv.quantity,
-            unit_price=mv.unit_price, note=f"Annulation facture {invoice.number}", invoice=invoice,
-        )
+            raise ValidationError({"detail": "Un lot de cette facture a été supprimé : annulation impossible."})
+        put(mv.product, mv.quantity, type=StockMovement.SALE_RETURN, lot=mv.lot, user=user, invoice=invoice,
+            unit_price=mv.unit_price, note=f"Annulation facture {invoice.number}")
     invoice.cancelled_at = timezone.now()
     invoice.save(update_fields=["cancelled_at"])
+    record(user, AuditLog.INVOICE_CANCELLED, invoice, {"status": ["Émise", "Annulée"], "total_ttc": invoice_totals(invoice)[1]["ttc"]})
     return invoice
+
+
+def invoice_totals(invoice):
+    return tax_breakdown((line.total, line.tva_rate) for line in invoice.lines.all())
+
+
+def qr_payload(invoice, totals):
+    """JSON compact lu par le QR code : de quoi vérifier la facture sans ouvrir l'application."""
+    client = invoice.client
+    return json.dumps(
+        {
+            "invoice": invoice.number,
+            "date": timezone.localdate(invoice.created_at).isoformat(),
+            "client": client.number if client else "",
+            "name": client.full_name if client else "",
+            "ht": str(totals["ht"]),
+            "tva": str(totals["tva"]),
+            "ttc": str(totals["ttc"]),
+            "mf": CompanySettings.load().matricule_fiscal,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+QR_BORDER = 4  # marge blanche obligatoire autour du code, en modules
+
+
+def qr_image(payload):
+    """PNG en data URI + nombre de modules par côté (sans la marge blanche).
+
+    Correction M (15 %) : reste lisible imprimé, même un peu froissé. Le front se sert de `modules`
+    pour que le code lui-même (hors marge) mesure au moins 31 mm une fois imprimé.
+    """
+    qr = segno.make(payload, error="m", encoding="utf-8", micro=False)
+    buf = io.BytesIO()
+    qr.save(buf, kind="png", scale=10, border=QR_BORDER)
+    return {
+        "image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
+        "modules": qr.symbol_size(border=0)[0],
+        "border": QR_BORDER,
+    }
 
 
 class InvoiceLineSerializer(serializers.ModelSerializer):
@@ -84,22 +134,50 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InvoiceLine
-        fields = ["id", "product", "product_name", "product_brand", "barcode", "quantity", "unit_price", "total"]
+        fields = ["id", "product", "product_name", "product_brand", "barcode", "quantity", "unit_price", "tva_rate", "total"]
 
 
 class InvoiceSerializer(serializers.ModelSerializer):
+    """Liste et détail. Le détail (`context["detail"]`) ajoute l'en-tête société et le QR code."""
+
     lines = InvoiceLineSerializer(many=True, read_only=True)
-    total = serializers.DecimalField(max_digits=12, decimal_places=3, read_only=True)
+    client = serializers.SerializerMethodField()
+    total = serializers.SerializerMethodField()
+    totals = serializers.SerializerMethodField()
     items = serializers.SerializerMethodField()
-    shop = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
-        fields = ["id", "number", "customer_name", "note", "created_at", "cancelled_at", "total", "items", "lines", "shop"]
+        fields = ["id", "number", "client", "note", "created_at", "cancelled_at", "total", "totals", "items", "lines"]
+
+    def get_client(self, obj):
+        c = obj.client
+        if c is None:
+            return None
+        return {"id": c.id, "number": c.number, "full_name": c.full_name, "matricule_fiscal": format_mf(c.matricule_fiscal)}
+
+    def _totals(self, obj):
+        if not hasattr(obj, "_totals_cache"):
+            obj._totals_cache = invoice_totals(obj)
+        return obj._totals_cache
+
+    def get_total(self, obj):
+        return str(self._totals(obj)[1]["ttc"])
+
+    def get_totals(self, obj):
+        rows, total = self._totals(obj)
+        return {
+            "ht": str(total["ht"]), "tva": str(total["tva"]), "ttc": str(total["ttc"]),
+            "rates": [{k: str(v) for k, v in r.items()} for r in rows],
+        }
 
     def get_items(self, obj):
         return sum(line.quantity for line in obj.lines.all())
 
-    def get_shop(self, obj):
-        # Coordonnées imprimées en tête de facture (backend/.env).
-        return settings.SHOP
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if self.context.get("detail"):
+            payload = qr_payload(obj, self._totals(obj)[1])
+            data["company"] = company_block()
+            data["qr"] = {"payload": payload, **qr_image(payload)}
+        return data

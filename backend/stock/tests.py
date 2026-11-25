@@ -17,7 +17,10 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
-from .models import Category, Invoice, Lot, Product, StockMovement, Supplier
+from .models import (
+    AuditLog, Category, Client, CompanySettings, Invoice, Loan, Lot, PartnerParapharmacy, PriceHistory, Product, Receipt,
+    StockMovement, Supplier,
+)
 
 PASSWORD = "Test-password-123"
 
@@ -38,7 +41,7 @@ def add_lot(product, number, qty, days):
 class LoggedIn(TestCase):
     def setUp(self):
         cache.clear()
-        self.user = get_user_model().objects.create_user("pharmacien", password=PASSWORD)
+        self.user = get_user_model().objects.create_superuser("pharmacien", "", PASSWORD)  # rôle admin
         self.api = APIClient()
         self.api.force_authenticate(self.user)
 
@@ -86,106 +89,308 @@ class AuthTests(TestCase):
         self.assertEqual(codes[-1], 429)
 
 
-class StockInTests(LoggedIn):
-    def test_entry_creates_lot(self):
-        p = make_product()
-        r = self.move(product=p.id, type="in", reason="purchase", quantity=12,
-                      lot_number="A1", expiry_date="2030-01-01")
-        self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(p.quantity, 12)
-        self.assertEqual(Lot.objects.get(product=p).lot_number, "A1")
-
-    def test_entry_on_existing_lot_adds_up(self):
-        p = make_product()
-        lot = add_lot(p, "A1", 5, 300)
-        self.move(product=p.id, type="in", reason="purchase", quantity=3, lot=lot.id)
-        lot.refresh_from_db()
-        self.assertEqual(lot.quantity, 8)
-
-    def test_entry_requires_lot_and_expiry(self):
-        p = make_product()
-        r = self.move(product=p.id, type="in", reason="purchase", quantity=3)
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("lot_number", r.data)
-        r = self.move(product=p.id, type="in", reason="purchase", quantity=3, lot_number="B2")
-        self.assertIn("expiry_date", r.data)
-
-    def test_quantity_must_be_positive(self):
-        p = make_product()
-        r = self.move(product=p.id, type="in", reason="purchase", quantity=0, lot_number="A", expiry_date="2030-01-01")
-        self.assertEqual(r.status_code, 400)
+def sell(api, product, qty, **extra):
+    return api.post("/api/invoices/", {"lines": [{"product": product.id, "quantity": qty, **extra}]}, format="json")
 
 
-class StockOutTests(LoggedIn):
+class SaleStockTests(LoggedIn):
     def setUp(self):
         super().setUp()
         self.p = make_product()
         self.late = add_lot(self.p, "LATE", 10, 400)
         self.soon = add_lot(self.p, "SOON", 4, 20)
 
-    def test_fefo_takes_soonest_expiry_first(self):
-        r = self.move(product=self.p.id, type="out", reason="sale", quantity=6, unit_price="15")
+    def test_sale_is_fefo_with_one_movement_per_lot(self):
+        r = sell(self.api, self.p, 6)
         self.assertEqual(r.status_code, 201, r.data)
         self.soon.refresh_from_db()
         self.late.refresh_from_db()
-        self.assertEqual(self.soon.quantity, 0)
-        self.assertEqual(self.late.quantity, 8)
-        # une ligne de registre par lot touché
-        self.assertEqual(list(StockMovement.objects.order_by("id").values_list("lot__lot_number", "quantity")),
-                         [("SOON", 4), ("LATE", 2)])
-        # la réponse liste chaque ligne créée, pas seulement la première
-        self.assertEqual([(m["lot_label"], m["quantity"]) for m in r.data], [("SOON", 4), ("LATE", 2)])
+        self.assertEqual((self.soon.quantity, self.late.quantity), (0, 8))
+        moves = StockMovement.objects.order_by("id")
+        self.assertEqual(list(moves.values_list("type", "lot__lot_number", "quantity")),
+                         [("SALE", "SOON", 4), ("SALE", "LATE", 2)])
+        self.assertTrue(all(m.invoice_id == r.data["id"] and m.user == self.user for m in moves))
 
     def test_cannot_sell_more_than_stock(self):
-        r = self.move(product=self.p.id, type="out", reason="sale", quantity=15)
+        r = sell(self.api, self.p, 15)
         self.assertEqual(r.status_code, 400)
-        self.assertIn("Stock insuffisant", str(r.data["quantity"]))
+        self.assertIn("Stock insuffisant", str(r.data["lines"]))
         self.assertEqual(self.p.quantity, 14)
         self.assertFalse(StockMovement.objects.exists())
 
-    def test_out_from_chosen_lot(self):
-        self.move(product=self.p.id, type="out", reason="expired", quantity=3, lot=self.late.id)
-        self.late.refresh_from_db()
-        self.soon.refresh_from_db()
-        self.assertEqual((self.late.quantity, self.soon.quantity), (7, 4))
-
-    def test_chosen_lot_limit(self):
-        r = self.move(product=self.p.id, type="out", reason="sale", quantity=5, lot=self.soon.id)
-        self.assertEqual(r.status_code, 400)
-
-    def test_adjustment_never_goes_negative(self):
-        self.move(product=self.p.id, type="adjust", reason="inventory", quantity=-50, lot=self.soon.id)
-        self.soon.refresh_from_db()
-        self.assertEqual(self.soon.quantity, 0)
-        # le registre garde l'écart réellement appliqué, pas -50
-        self.assertEqual(StockMovement.objects.get().quantity, -4)
-
     def test_sale_skips_expired_lots(self):
         old = add_lot(self.p, "OLD", 5, -3)
-        r = self.move(product=self.p.id, type="out", reason="sale", quantity=6)
+        self.assertEqual(sell(self.api, self.p, 6).status_code, 201)
+        old.refresh_from_db()
+        self.assertEqual(old.quantity, 5)
+        # 8 unités vendables restent (les 5 périmées ne comptent pas)
+        self.assertEqual(sell(self.api, self.p, 9).status_code, 400)
+
+
+class AdjustmentTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        self.p = make_product()
+        self.late = add_lot(self.p, "LATE", 10, 400)
+        self.soon = add_lot(self.p, "SOON", 4, 20)
+
+    def adjust(self, **data):
+        return self.api.post("/api/movements/", {"product": self.p.id, **data}, format="json")
+
+    def test_reason_required(self):
+        self.assertIn("reason", self.adjust(quantity=-1).data)
+        r = self.adjust(quantity=-1, reason="other")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("note", r.data)
+        self.assertEqual(self.adjust(quantity=0, reason="inventory").status_code, 400)
+
+    def test_removal_is_fefo_and_includes_expired_lots(self):
+        old = add_lot(self.p, "OLD", 5, -3)
+        r = self.adjust(quantity=-7, reason="expired")
         self.assertEqual(r.status_code, 201, r.data)
         old.refresh_from_db()
         self.soon.refresh_from_db()
-        self.assertEqual((old.quantity, self.soon.quantity), (5, 0))
-        # le stock périmé ne compte pas comme vendable
-        r = self.move(product=self.p.id, type="out", reason="sale", quantity=9)
-        self.assertIn("Stock insuffisant", str(r.data["quantity"]))
-        # vendre un lot périmé choisi : refusé ; le retirer comme périmé : accepté
-        r = self.move(product=self.p.id, type="out", reason="sale", quantity=1, lot=old.id)
+        self.assertEqual((old.quantity, self.soon.quantity), (0, 2))
+        self.assertEqual([m["quantity"] for m in r.data], [-5, -2])
+        self.assertTrue(all(m.type == "ADJUSTMENT" and m.reason == "expired" for m in StockMovement.objects.all()))
+
+    def test_stock_never_goes_negative(self):
+        r = self.adjust(quantity=-20, reason="inventory")
         self.assertEqual(r.status_code, 400)
-        r = self.move(product=self.p.id, type="out", reason="expired", quantity=5, lot=old.id)
-        self.assertEqual(r.status_code, 201, r.data)
+        self.assertIn("Stock insuffisant", str(r.data))
+        self.assertEqual(self.p.quantity, 14)
+        self.assertEqual(self.adjust(quantity=-5, reason="damaged", lot=self.soon.id).status_code, 400)
+
+    def test_chosen_lot_in_and_out(self):
+        self.adjust(quantity=-3, reason="damaged", lot=self.late.id)
+        self.adjust(quantity=5, reason="inventory", lot=self.soon.id)
+        self.late.refresh_from_db()
+        self.soon.refresh_from_db()
+        self.assertEqual((self.late.quantity, self.soon.quantity), (7, 9))
 
     def test_lot_must_belong_to_product(self):
         other = make_product(name="Autre")
-        r = self.move(product=other.id, type="out", reason="expired", quantity=1, lot=self.late.id)
+        r = self.api.post("/api/movements/", {"product": other.id, "quantity": -1, "reason": "damaged", "lot": self.late.id}, format="json")
         self.assertEqual(r.status_code, 400)
         self.late.refresh_from_db()
         self.assertEqual(self.late.quantity, 10)
 
     def test_bad_query_params_give_400(self):
-        for url in ("/api/lots/?within=abc", "/api/movements/?limit=-1", "/api/movements/?limit=x"):
+        for url in ("/api/lots/?within=abc", "/api/movements/?limit=-1", "/api/movements/?limit=x",
+                    "/api/movements/?type=VOL", "/api/movements/?date_from=hier", "/api/movements/?product=abc"):
             self.assertEqual(self.api.get(url).status_code, 400, url)
+
+
+class ReceiptTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        self.supplier = Supplier.objects.create(name="Atlas Dermo")
+        self.p = make_product(name="Crème A")
+        self.q = make_product(name="Gel B")
+        self.exp = (timezone.localdate() + timedelta(days=500)).isoformat()
+
+    def receipt(self, lines, api=None, **extra):
+        return (api or self.api).post("/api/receipts/", {"supplier": self.supplier.id, "lines": lines, **extra}, format="json")
+
+    def test_draft_then_validation_brings_stock_in(self):
+        r = self.receipt([{"product": self.p.id, "quantity": 12, "lot_number": "A1", "expiry_date": self.exp},
+                          {"product": self.q.id, "quantity": 5, "expiry_date": self.exp}])
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["status"], "DRAFT")
+        self.assertEqual(r.data["number"], f"BR{timezone.localdate().year}-0001")
+        self.assertEqual(self.p.quantity, 0)  # un brouillon ne touche pas au stock
+        v = self.api.post(f"/api/receipts/{r.data['id']}/validate/")
+        self.assertEqual(v.status_code, 200, v.data)
+        self.assertEqual(v.data["status"], "VALIDATED")
+        self.assertEqual(Lot.objects.get(product=self.p).lot_number, "A1")
+        self.assertEqual(Lot.objects.get(product=self.q).lot_number, f"SL-{self.exp.replace('-', '')}")
+        self.assertEqual((self.p.quantity, self.q.quantity), (12, 5))
+        moves = StockMovement.objects.filter(receipt_id=r.data["id"])
+        self.assertEqual(set(moves.values_list("type", flat=True)), {"SUPPLIER_DELIVERY"})
+        self.assertTrue(all(m.user == self.user for m in moves))
+
+    def test_validated_receipt_is_locked(self):
+        r = self.receipt([{"product": self.p.id, "quantity": 2, "expiry_date": self.exp}])
+        url = f"/api/receipts/{r.data['id']}/"
+        self.api.post(url + "validate/")
+        self.assertEqual(self.api.post(url + "validate/").status_code, 400)
+        self.assertEqual(self.api.patch(url, {"note": "x"}, format="json").status_code, 400)
+        self.assertEqual(self.api.delete(url).status_code, 400)
+        self.assertEqual(self.p.quantity, 2)
+
+    def test_conflicting_lot_cancels_the_whole_receipt(self):
+        add_lot(self.q, "B1", 1, 100)  # même numéro, autre date
+        r = self.receipt([{"product": self.p.id, "quantity": 3, "expiry_date": self.exp},
+                          {"product": self.q.id, "quantity": 4, "lot_number": "B1", "expiry_date": self.exp}])
+        v = self.api.post(f"/api/receipts/{r.data['id']}/validate/")
+        self.assertEqual(v.status_code, 400)
+        self.assertIn("Ligne 2", str(v.data["lines"]))
+        self.assertEqual((self.p.quantity, self.q.quantity), (0, 1))
+        self.assertEqual(Receipt.objects.get(pk=r.data["id"]).status, "DRAFT")
+
+    def test_line_validation(self):
+        past = (timezone.localdate() - timedelta(days=1)).isoformat()
+        self.assertEqual(self.receipt([{"product": self.p.id, "quantity": 0, "expiry_date": self.exp}]).status_code, 400)
+        self.assertEqual(self.receipt([{"product": self.p.id, "quantity": 1}]).status_code, 400)
+        self.assertEqual(self.receipt([{"product": self.p.id, "quantity": 1, "expiry_date": past}]).status_code, 400)
+        self.assertEqual(self.receipt([]).status_code, 400)
+        r = self.api.post("/api/receipts/", {"lines": [{"product": self.p.id, "quantity": 1, "expiry_date": self.exp}]}, format="json")
+        self.assertIn("supplier", r.data)
+
+    def test_draft_can_be_edited_and_deleted(self):
+        r = self.receipt([{"product": self.p.id, "quantity": 2, "expiry_date": self.exp}])
+        url = f"/api/receipts/{r.data['id']}/"
+        e = self.api.patch(url, {"lines": [{"product": self.q.id, "quantity": 7, "expiry_date": self.exp}]}, format="json")
+        self.assertEqual(e.status_code, 200, e.data)
+        self.assertEqual([(l["product"], l["quantity"]) for l in e.data["lines"]], [(self.q.id, 7)])
+        self.assertEqual(self.api.delete(url).status_code, 204)
+
+    def test_vendeuse_receives_deliveries(self):
+        v = APIClient()
+        v.force_authenticate(get_user_model().objects.create_user("rim", password=PASSWORD))
+        r = self.receipt([{"product": self.p.id, "quantity": 3, "expiry_date": self.exp}], api=v)
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(v.post(f"/api/receipts/{r.data['id']}/validate/").status_code, 200)
+        self.assertEqual(self.p.quantity, 3)
+
+
+class LoanTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        self.partner = PartnerParapharmacy.objects.create(name="Para El Amen")
+        self.p = make_product(name="Sérum")
+        self.soon = add_lot(self.p, "SOON", 4, 20)
+        self.late = add_lot(self.p, "LATE", 10, 400)
+
+    def lend(self, qty, direction="OUT", api=None, **line):
+        return (api or self.api).post("/api/loans/", {"direction": direction, "partner": self.partner.id,
+                                                      "lines": [{"product": self.p.id, "quantity": qty, **line}]}, format="json")
+
+    def give_back(self, loan, qty):
+        return self.api.post(f"/api/loans/{loan['id']}/returns/",
+                             {"lines": [{"line": loan["lines"][0]["id"], "quantity": qty}]}, format="json")
+
+    def lots(self):
+        self.soon.refresh_from_db()
+        self.late.refresh_from_db()
+        return self.soon.quantity, self.late.quantity
+
+    def test_loan_out_partial_then_full_return(self):
+        loan = self.lend(10).data
+        self.assertEqual((loan["status"], loan["number"][:2]), ("OPEN", "PR"))
+        self.assertEqual(self.lots(), (0, 4))  # FEFO : 4 du lot SOON, 6 du lot LATE
+        self.assertEqual(list(StockMovement.objects.filter(type="LOAN_OUT").order_by("id").values_list("partner", "quantity")),
+                         [(self.partner.id, 4), (self.partner.id, 6)])
+        r = self.give_back(loan, 6)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual((r.data["status"], r.data["lines"][0]["pending"]), ("PARTIALLY_RETURNED", 4))
+        self.assertEqual(self.lots(), (4, 6))  # les boîtes reviennent dans leurs lots d'origine
+        over = self.give_back(loan, 5)
+        self.assertEqual(over.status_code, 400)
+        self.assertIn("il en reste 4", str(over.data))
+        done = self.give_back(loan, 4)
+        self.assertEqual(done.data["status"], "CLOSED")
+        self.assertEqual(self.lots(), (4, 10))
+        self.assertEqual(self.give_back(loan, 1).status_code, 400)
+
+    def test_loan_out_cannot_exceed_stock(self):
+        r = self.lend(20)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Stock insuffisant", str(r.data))
+        self.assertFalse(Loan.objects.exists())
+        self.assertEqual(self.lots(), (4, 10))
+
+    def test_borrow_then_give_back_from_the_borrowed_lot(self):
+        exp = (timezone.localdate() + timedelta(days=200)).isoformat()
+        loan = self.lend(8, direction="IN", lot_number="EMP1", expiry_date=exp).data
+        self.assertEqual(loan["number"][:2], "EM")
+        borrowed = Lot.objects.get(product=self.p, lot_number="EMP1")
+        self.assertEqual(borrowed.quantity, 8)
+        self.assertEqual(StockMovement.objects.get(type="LOAN_IN").quantity, 8)
+        r = self.give_back(loan, 3)
+        self.assertEqual(r.data["status"], "PARTIALLY_RETURNED")
+        borrowed.refresh_from_db()
+        self.assertEqual(borrowed.quantity, 5)
+        self.assertEqual(StockMovement.objects.get(type="LOAN_RETURN_SENT").lot, borrowed)
+
+    def test_borrow_requires_expiry_and_unique_products(self):
+        self.assertEqual(self.lend(2, direction="IN").status_code, 400)
+        r = self.api.post("/api/loans/", {"direction": "OUT", "partner": self.partner.id, "lines": [
+            {"product": self.p.id, "quantity": 1}, {"product": self.p.id, "quantity": 2}]}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_balances_and_overdue_alert(self):
+        old = self.api.post("/api/loans/", {"direction": "OUT", "partner": self.partner.id,
+                                            "date": (timezone.localdate() - timedelta(days=20)).isoformat(),
+                                            "lines": [{"product": self.p.id, "quantity": 10}]}, format="json").data
+        self.give_back(old, 6)
+        exp = (timezone.localdate() + timedelta(days=200)).isoformat()
+        self.lend(3, direction="IN", expiry_date=exp)
+        b = self.api.get("/api/partners/balances/").data
+        row = b["partners"][0]
+        self.assertEqual(b["alert_days"], 15)
+        self.assertEqual([(x["name"], x["quantity"]) for x in row["they_owe"]], [("Sérum", 4)])
+        self.assertEqual([(x["name"], x["quantity"]) for x in row["we_owe"]], [("Sérum", 3)])
+        self.assertEqual(row["overdue"], 1)
+        self.assertEqual(sorted(l["overdue"] for l in row["open_loans"]), [False, True])
+        settings_obj = CompanySettings.load()
+        settings_obj.loan_alert_days = 30
+        settings_obj.save()
+        self.assertEqual(self.api.get("/api/partners/balances/").data["partners"][0]["overdue"], 0)
+
+    def test_vendeuse_lends_and_records_returns(self):
+        v = APIClient()
+        v.force_authenticate(get_user_model().objects.create_user("rim", password=PASSWORD))
+        loan = self.lend(2, api=v)
+        self.assertEqual(loan.status_code, 201, loan.data)
+        r = v.post(f"/api/loans/{loan.data['id']}/returns/", {"lines": [{"line": loan.data["lines"][0]["id"], "quantity": 2}]}, format="json")
+        self.assertEqual(r.data["status"], "CLOSED")
+        self.assertEqual(v.post("/api/partners/", {"name": "Para Nour"}, format="json").status_code, 201)
+        self.assertEqual(v.delete(f"/api/partners/{self.partner.id}/").status_code, 403)
+
+
+class MovementRegistryTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        self.partner = PartnerParapharmacy.objects.create(name="Para El Amen")
+        self.p = make_product(name="Crème")
+        add_lot(self.p, "L1", 20, 300)
+        sell(self.api, self.p, 2)
+        self.api.post("/api/loans/", {"direction": "OUT", "partner": self.partner.id,
+                                      "lines": [{"product": self.p.id, "quantity": 3}]}, format="json")
+
+    def test_filters(self):
+        get = lambda q: self.api.get(f"/api/movements/?{q}").data
+        self.assertEqual([m["type"] for m in get("type=SALE")], ["SALE"])
+        self.assertEqual(get("type=SALE")[0]["quantity"], -2)
+        self.assertEqual(get("type=SALE")[0]["document"]["kind"], "invoice")
+        self.assertEqual([m["type"] for m in get(f"partner={self.partner.id}")], ["LOAN_OUT"])
+        self.assertEqual(len(get(f"user={self.user.id}")), 2)
+        today = timezone.localdate()
+        self.assertEqual(len(get(f"date_from={today.isoformat()}&date_to={today.isoformat()}")), 2)
+        self.assertEqual(len(get(f"date_to={(today - timedelta(days=1)).isoformat()}")), 0)
+        facets = self.api.get("/api/movements/facets/").data
+        self.assertEqual(facets["partners"], [{"id": self.partner.id, "name": "Para El Amen"}])
+
+    def test_csv_export(self):
+        v = APIClient()
+        v.force_authenticate(get_user_model().objects.create_user("rim", password=PASSWORD))
+        r = v.get("/api/movements/export/?type=SALE,LOAN_OUT")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment", r["Content-Disposition"])
+        text = r.content.decode("utf-8")
+        self.assertTrue(text.startswith("\ufeffDate;Type;Produit"))
+        rows = text.strip().splitlines()
+        self.assertEqual(len(rows), 3)
+        self.assertIn(";Vente;Crème;", rows[2] + rows[1])
+        self.assertIn(";-2;", text)
+        self.assertIn("Para El Amen", text)
+
+    def test_only_admin_adjusts(self):
+        v = APIClient()
+        v.force_authenticate(get_user_model().objects.create_user("rim", password=PASSWORD))
+        r = v.post("/api/movements/", {"product": self.p.id, "quantity": -1, "reason": "damaged"}, format="json")
+        self.assertEqual(r.status_code, 403)
 
 
 class ProductTests(LoggedIn):
@@ -210,7 +415,7 @@ class ProductTests(LoggedIn):
     def test_delete_archives_when_history_exists(self):
         p = make_product()
         add_lot(p, "A", 5, 300)
-        self.move(product=p.id, type="out", reason="sale", quantity=1)
+        sell(self.api, p, 1)
         self.assertEqual(self.api.delete(f"/api/products/{p.id}/").data, {"archived": True})
         p.refresh_from_db()
         self.assertFalse(p.is_active)
@@ -341,15 +546,16 @@ class InvoiceTests(LoggedIn):
         return self.api.post("/api/invoices/", {"lines": lines, **extra}, format="json")
 
     def test_invoice_sells_each_line_fefo_and_totals_ttc(self):
+        client = Client.objects.create(first_name="Amel", last_name="Ben Salah")
         r = self.invoice([{"product": self.a.id, "quantity": 5}, {"product": self.b.id, "quantity": 2, "unit_price": "11"}],
-                         customer_name="Mme Ben Salah")
+                         client=client.id)
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data["number"], f"F{timezone.localdate().year}-0001")
         self.assertEqual(Decimal(r.data["total"]), Decimal("122"))  # 5 × 20 (prix du produit) + 2 × 11 (prix saisi)
         for lot, left in ((self.a_soon, 0), (self.a_late, 8), (self.b_lot, 2)):
             lot.refresh_from_db()
             self.assertEqual(lot.quantity, left)
-        self.assertEqual(StockMovement.objects.filter(invoice_id=r.data["id"], reason="sale").count(), 3)
+        self.assertEqual(StockMovement.objects.filter(invoice_id=r.data["id"], type="SALE").count(), 3)
 
     def test_numbers_follow_each_other(self):
         self.invoice([{"product": self.a.id, "quantity": 1}])
@@ -380,3 +586,303 @@ class InvoiceTests(LoggedIn):
         self.assertEqual((self.a_soon.quantity, self.a_late.quantity), (3, 10))
         self.assertEqual(self.api.post(url).status_code, 400)  # pas deux fois
         self.assertEqual(self.api.get("/api/dashboard/").data["revenue_trend"]["current"], 0)
+
+
+
+class FiscalTests(TestCase):
+    def test_matricule_fiscal_normalized_and_formatted(self):
+        from .fiscal import format_mf, normalize_mf
+        self.assertEqual(normalize_mf("0000120/h/p/m/000"), "0000120HPM000")
+        self.assertEqual(normalize_mf(" 0000120HPM000 "), "0000120HPM000")
+        self.assertEqual(format_mf("0000120HPM000"), "0000120/H/P/M/000")
+        self.assertEqual(normalize_mf(""), "")
+
+    def test_matricule_fiscal_rejects_bad_formats(self):
+        from rest_framework.exceptions import ValidationError
+        from .fiscal import normalize_mf
+        for bad in ("000012/H/P/M/000",   # 6 chiffres
+                    "0000120/I/P/M/000",  # lettre clé interdite (I)
+                    "0000120/O/P/M/000",  # lettre clé interdite (O)
+                    "0000120/U/P/M/000",  # lettre clé interdite (U)
+                    "0000120/H/X/M/000",  # code TVA inconnu
+                    "0000120/H/P/Z/000",  # catégorie inconnue
+                    "0000120/H/P/M/00",   # établissement sur 2 chiffres
+                    "0000120HPM0001"):    # 14 caractères
+            with self.assertRaises(ValidationError, msg=bad):
+                normalize_mf(bad)
+
+    def test_tax_breakdown_adds_up_to_ttc(self):
+        from .fiscal import tax_breakdown
+        rows, total = tax_breakdown([(Decimal("54.900"), 19), (Decimal("32.500"), 19), (Decimal("10.000"), 7)])
+        self.assertEqual(total["ttc"], Decimal("97.400"))
+        self.assertEqual(total["ht"] + total["tva"], total["ttc"])
+        self.assertEqual([r["rate"] for r in rows], [Decimal("7"), Decimal("19")])
+        self.assertEqual(rows[1]["ht"], Decimal("73.445"))  # 87,400 / 1,19
+
+
+class ClientTests(LoggedIn):
+    def test_numbers_are_sequential_and_unique(self):
+        a = self.api.post("/api/clients/", {"first_name": "Amel", "last_name": "Ben Salah"}, format="json")
+        b = self.api.post("/api/clients/", {"first_name": "Sami", "last_name": "Trabelsi"}, format="json")
+        self.assertEqual(a.status_code, 201, a.data)
+        na, nb = int(a.data["number"][4:]), int(b.data["number"][4:])
+        self.assertRegex(a.data["number"], r"^CLT-\d{5}$")
+        self.assertEqual(nb, na + 1)
+        self.assertEqual(a.data["full_name"], "Amel Ben Salah")
+
+    def test_matricule_fiscal_validated_and_stored_normalized(self):
+        r = self.api.post("/api/clients/", {"first_name": "Société", "last_name": "Beauté SARL",
+                                            "matricule_fiscal": "1234567a/p/m/000"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["matricule_fiscal"], "1234567/A/P/M/000")
+        self.assertEqual(Client.objects.get(pk=r.data["id"]).matricule_fiscal, "1234567APM000")
+        bad = self.api.post("/api/clients/", {"first_name": "X", "last_name": "Y", "matricule_fiscal": "123"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("matricule_fiscal", bad.data)
+
+    def test_full_name_required(self):
+        r = self.api.post("/api/clients/", {"first_name": "Amel"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("last_name", r.data)
+
+
+class CompanySettingsTests(LoggedIn):
+    def test_admin_edits_settings_with_validated_matricule(self):
+        r = self.api.patch("/api/settings/", {"name": "Mimosa Para", "matricule_fiscal": "0000120HPM000"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["matricule_fiscal"], "0000120/H/P/M/000")
+        self.assertEqual(CompanySettings.load().matricule_fiscal, "0000120HPM000")
+        self.assertEqual(self.api.patch("/api/settings/", {"matricule_fiscal": "0000120/I/P/M/000"}, format="json").status_code, 400)
+
+
+class InvoiceDocumentTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        settings_obj = CompanySettings.load()
+        settings_obj.matricule_fiscal = "0000120HPM000"
+        settings_obj.save()
+        self.p = make_product(name="Sérum", sale_price=Decimal("59.500"), tva_rate=Decimal("19"))
+        add_lot(self.p, "S1", 10, 200)
+        self.client_obj = Client.objects.create(first_name="Amel", last_name="Ben Salah", matricule_fiscal="1234567APM000")
+
+    def test_detail_has_company_client_totals_and_qr(self):
+        r = self.api.post("/api/invoices/", {"client": self.client_obj.id, "lines": [{"product": self.p.id, "quantity": 2}]}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        d = self.api.get(f"/api/invoices/{r.data['id']}/").data
+        self.assertEqual(d["company"]["matricule_fiscal"], "0000120/H/P/M/000")
+        self.assertEqual(d["client"]["number"], self.client_obj.number)
+        self.assertEqual(d["client"]["matricule_fiscal"], "1234567/A/P/M/000")
+        self.assertEqual(d["totals"]["ttc"], "119.000")
+        self.assertEqual(d["totals"]["ht"], "100.000")
+        self.assertEqual(d["totals"]["tva"], "19.000")
+        import json
+        payload = json.loads(d["qr"]["payload"])
+        self.assertEqual(payload, {"invoice": d["number"], "date": timezone.localdate().isoformat(),
+                                   "client": self.client_obj.number, "name": "Amel Ben Salah",
+                                   "ht": "100.000", "tva": "19.000", "ttc": "119.000", "mf": "0000120HPM000"})
+        self.assertTrue(d["qr"]["image"].startswith("data:image/png;base64,"))
+
+    def test_line_keeps_tva_rate_of_the_day(self):
+        r = self.api.post("/api/invoices/", {"lines": [{"product": self.p.id, "quantity": 1}]}, format="json")
+        self.p.tva_rate = Decimal("7")
+        self.p.save()
+        d = self.api.get(f"/api/invoices/{r.data['id']}/").data
+        self.assertEqual(d["lines"][0]["tva_rate"], "19.00")
+        self.assertIsNone(d["client"])
+        self.assertEqual(json_loads(d["qr"]["payload"])["client"], "")
+
+
+def json_loads(s):
+    import json
+    return json.loads(s)
+
+
+class RoleTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        User = get_user_model()
+        self.admin = User.objects.create_superuser("admin1", "", PASSWORD)
+        self.vendeuse = User.objects.create_user("vendeuse1", password=PASSWORD, first_name="Rim")
+        self.a = APIClient()
+        self.a.force_authenticate(self.admin)
+        self.v = APIClient()
+        self.v.force_authenticate(self.vendeuse)
+        self.p = make_product(purchase_price=Decimal("10"), sale_price=Decimal("15"))
+        add_lot(self.p, "L1", 10, 200)
+
+    def test_me_reports_role(self):
+        self.assertEqual(self.v.get("/api/auth/me/").data["role"], "vendeuse")
+        self.assertEqual(self.a.get("/api/auth/me/").data["role"], "admin")
+
+    def test_vendeuse_gets_403_on_admin_actions(self):
+        inv = self.a.post("/api/invoices/", {"lines": [{"product": self.p.id, "quantity": 1}]}, format="json").data
+        cases = [
+            ("get", "/api/users/", None),
+            ("post", "/api/users/", {"username": "x", "role": "admin", "password": "Un-mot-de-passe-1"}),
+            ("patch", f"/api/users/{self.vendeuse.id}/", {"role": "admin"}),
+            ("get", "/api/settings/", None),
+            ("patch", "/api/settings/", {"name": "Autre"}),
+            ("delete", f"/api/products/{self.p.id}/", None),
+            ("post", f"/api/invoices/{inv['id']}/cancel/", None),
+            ("post", "/api/categories/", {"name": "Nouvelle", "color": "#000000"}),
+            ("post", "/api/suppliers/", {"name": "Fournisseur"}),
+        ]
+        for method, url, body in cases:
+            r = getattr(self.v, method)(url, body, format="json")
+            self.assertEqual(r.status_code, 403, f"{method.upper()} {url}")
+        self.assertTrue(Product.objects.filter(pk=self.p.pk, is_active=True).exists())
+        self.assertIsNone(Invoice.objects.get(pk=inv["id"]).cancelled_at)
+        self.vendeuse.refresh_from_db()
+        self.assertFalse(self.vendeuse.is_superuser)
+
+    def test_vendeuse_edits_product_and_prices_with_history(self):
+        r = self.v.patch(f"/api/products/{self.p.id}/", {"name": "Crème riche", "description": "Peaux sèches",
+                                                        "purchase_price": "11.000", "sale_price": "16.500"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        rows = {h.field: h for h in PriceHistory.objects.filter(product=self.p)}
+        self.assertEqual((rows["purchase_price"].old_price, rows["purchase_price"].new_price), (Decimal("10"), Decimal("11")))
+        self.assertEqual((rows["sale_price"].old_price, rows["sale_price"].new_price), (Decimal("15"), Decimal("16.5")))
+        self.assertEqual(rows["sale_price"].user, self.vendeuse)
+        hist = self.v.get(f"/api/products/{self.p.id}/price-history/").data
+        self.assertEqual(len(hist), 2)
+        # Même prix renvoyé : aucune ligne de plus
+        self.v.patch(f"/api/products/{self.p.id}/", {"sale_price": "16.500"}, format="json")
+        self.assertEqual(PriceHistory.objects.filter(product=self.p).count(), 2)
+
+    def test_vendeuse_cannot_change_tva(self):
+        self.assertEqual(self.v.patch(f"/api/products/{self.p.id}/", {"tva_rate": "7.00"}, format="json").status_code, 403)
+        ok = self.v.patch(f"/api/products/{self.p.id}/", {"tva_rate": "19.00", "name": "Même TVA"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(self.a.patch(f"/api/products/{self.p.id}/", {"tva_rate": "7.00"}, format="json").status_code, 200)
+
+    def test_prices_cannot_be_negative(self):
+        r = self.v.patch(f"/api/products/{self.p.id}/", {"sale_price": "-1"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("sale_price", r.data)
+
+    def test_vendeuse_dashboard_has_no_money(self):
+        d = self.v.get("/api/dashboard/").data
+        self.assertFalse(d["financials"])
+        self.assertNotIn("stock_value", d["kpis"])
+        self.assertIsNone(d["revenue_trend"])
+        self.assertTrue(all("revenue" not in m for m in d["monthly"]))
+        self.assertIn("stock_value", self.a.get("/api/dashboard/").data["kpis"])
+
+    def test_vendeuse_can_sell(self):
+        r = self.v.post("/api/invoices/", {"lines": [{"product": self.p.id, "quantity": 2}]}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+
+
+class UserManagementTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.admin = get_user_model().objects.create_superuser("admin1", "", PASSWORD)
+        self.a = APIClient()
+        self.a.force_authenticate(self.admin)
+
+    def test_create_vendeuse_then_disable(self):
+        r = self.a.post("/api/users/", {"username": "rim", "first_name": "Rim", "last_name": "Saidi",
+                                        "role": "vendeuse", "password": "Caisse-du-matin-7"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["role"], "vendeuse")
+        self.assertNotIn("password", r.data)
+        self.assertTrue(self.client.login(username="rim", password="Caisse-du-matin-7"))
+        self.a.patch(f"/api/users/{r.data['id']}/", {"is_active": False}, format="json")
+        self.assertFalse(self.client.login(username="rim", password="Caisse-du-matin-7"))
+
+    def test_promote_to_admin(self):
+        u = get_user_model().objects.create_user("rim", password=PASSWORD)
+        r = self.a.patch(f"/api/users/{u.id}/", {"role": "admin"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        u.refresh_from_db()
+        self.assertTrue(u.is_superuser and u.is_staff)
+
+    def test_weak_password_and_missing_password_rejected(self):
+        r = self.a.post("/api/users/", {"username": "x", "role": "vendeuse", "password": "123"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("password", r.data)
+        self.assertEqual(self.a.post("/api/users/", {"username": "y", "role": "vendeuse"}, format="json").status_code, 400)
+
+    def test_admin_cannot_lock_themselves_out(self):
+        for body in ({"role": "vendeuse"}, {"is_active": False}):
+            r = self.a.patch(f"/api/users/{self.admin.id}/", body, format="json")
+            self.assertEqual(r.status_code, 400, body)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_superuser and self.admin.is_active)
+
+
+class AuditTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        self.p = make_product(purchase_price=Decimal("10"), sale_price=Decimal("15"))
+        add_lot(self.p, "L1", 10, 300)
+
+    def last(self, action):
+        return AuditLog.objects.filter(action=action).latest("id")
+
+    def test_price_change_logged_with_old_and_new(self):
+        self.api.patch(f"/api/products/{self.p.id}/", {"sale_price": "17.500"}, format="json")
+        log = self.last("price_change")
+        self.assertEqual(log.user, self.user)
+        self.assertEqual(log.changes, {"sale_price": ["15.000", "17.500"]})
+
+    def test_settings_and_role_changes_logged(self):
+        self.api.patch("/api/settings/", {"phone": "71 000 000", "loan_alert_days": 20}, format="json")
+        self.assertEqual(self.last("settings_changed").changes, {"phone": ["", "71 000 000"], "loan_alert_days": [15, 20]})
+        u = get_user_model().objects.create_user("rim", password=PASSWORD)
+        self.api.patch(f"/api/users/{u.id}/", {"role": "admin", "password": "Nouveau-mot-de-passe-9"}, format="json")
+        log = self.last("user_changed")
+        self.assertEqual(log.changes["role"], ["vendeuse", "admin"])
+        self.assertEqual(log.changes["password"], "réinitialisé")
+
+    def test_stock_operations_logged(self):
+        self.api.post("/api/movements/", {"product": self.p.id, "quantity": -2, "reason": "damaged"}, format="json")
+        self.assertEqual(self.last("adjustment").changes["stock"], [10, 8])
+        supplier = Supplier.objects.create(name="Atlas")
+        exp = (timezone.localdate() + timedelta(days=300)).isoformat()
+        r = self.api.post("/api/receipts/", {"supplier": supplier.id, "lines": [{"product": self.p.id, "quantity": 5, "expiry_date": exp}]}, format="json")
+        self.api.post(f"/api/receipts/{r.data['id']}/validate/")
+        self.assertEqual(self.last("receipt_validated").changes["units"], 5)
+        partner = PartnerParapharmacy.objects.create(name="Para Nour")
+        loan = self.api.post("/api/loans/", {"direction": "OUT", "partner": partner.id, "lines": [{"product": self.p.id, "quantity": 3}]}, format="json").data
+        self.api.post(f"/api/loans/{loan['id']}/returns/", {"lines": [{"line": loan["lines"][0]["id"], "quantity": 1}]}, format="json")
+        self.assertEqual(self.last("loan_created").changes["products"], {self.p.name: 3})
+        self.assertEqual(self.last("loan_return").changes["status"], ["OPEN", "PARTIALLY_RETURNED"])
+
+    def test_audit_is_admin_only_and_filterable(self):
+        self.api.patch(f"/api/products/{self.p.id}/", {"sale_price": "16"}, format="json")
+        rows = self.api.get("/api/audit/?action=price_change").data
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["action_label"], "Changement de prix")
+        v = APIClient()
+        v.force_authenticate(get_user_model().objects.create_user("rim", password=PASSWORD))
+        self.assertEqual(v.get("/api/audit/").status_code, 403)
+
+
+class SeedTests(TestCase):
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+
+    def tearDown(self):
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def test_seed_creates_accounts_partners_and_stock_through_a_receipt(self):
+        out = io.StringIO()
+        call_command("seed", stdout=out)
+        User = get_user_model()
+        self.assertTrue(User.objects.get(username="pharmacien").is_superuser)
+        self.assertFalse(User.objects.get(username="vendeuse").is_superuser)
+        self.assertEqual(PartnerParapharmacy.objects.count(), 2)
+        self.assertEqual(Supplier.objects.count(), 1)
+        products = Product.objects.all()
+        self.assertEqual(products.count(), 5)
+        self.assertTrue(all(p.image and p.quantity > 0 for p in products))
+        self.assertEqual(set(StockMovement.objects.values_list("type", flat=True)), {"SUPPLIER_DELIVERY"})
+        self.assertEqual(Receipt.objects.get().status, "VALIDATED")
+        self.assertIn("Mot de passe", out.getvalue())
+        # Deuxième passage : rien n'est dupliqué, les comptes ne sont pas touchés
+        call_command("seed", stdout=io.StringIO())
+        self.assertEqual((Product.objects.count(), StockMovement.objects.count(), User.objects.count()), (5, 5, 2))

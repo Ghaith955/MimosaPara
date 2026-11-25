@@ -1,11 +1,15 @@
 const int = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 const dec = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 
-export const n = (v) => int.format(Number(v) || 0)
-export const dt = (v) => `${int.format(Number(v) || 0)} DT`
-export const price = (v) => `${dec.format(Number(v) || 0)} DT`
+// Le français sépare les milliers par une espace fine insécable (U+202F) que la capture PDF
+// (html2canvas) n'affiche pas : on utilise l'espace insécable classique, visible partout.
+const nbsp = (s) => s.replace(/\u202f/g, '\u00a0')
+
+export const n = (v) => nbsp(int.format(Number(v) || 0))
+export const dt = (v) => `${n(v)}\u00a0DT`
+export const price = (v) => `${nbsp(dec.format(Number(v) || 0))}\u00a0DT`
 export const pct = (v, digits = 1) =>
-  `${(Number(v) || 0).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })} %`
+  `${nbsp((Number(v) || 0).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }))}\u00a0%`
 
 export const date = (d) =>
   d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'

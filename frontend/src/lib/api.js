@@ -29,10 +29,15 @@ async function request(path, options = {}) {
   return data
 }
 
+// Premier message lisible, même dans les erreurs imbriquées des lignes ({ lines: [{}, { quantity: ['…'] }] }).
 function firstError(data) {
+  if (typeof data === 'string') return data
   if (!data || typeof data !== 'object') return null
-  const v = Object.values(data)[0]
-  return Array.isArray(v) ? v[0] : typeof v === 'string' ? v : null
+  for (const v of Object.values(data)) {
+    const found = firstError(v)
+    if (found) return found
+  }
+  return null
 }
 
 const qs = (params = {}) => {
@@ -68,4 +73,30 @@ export const api = {
   invoice: (id) => request(`/invoices/${id}/`),
   createInvoice: (inv) => request('/invoices/', { method: 'POST', body: inv }),
   cancelInvoice: (id) => request(`/invoices/${id}/cancel/`, { method: 'POST' }),
+  clients: (params) => request(`/clients/${qs(params)}`),
+  saveClient: (c) =>
+    c.id ? request(`/clients/${c.id}/`, { method: 'PATCH', body: c }) : request('/clients/', { method: 'POST', body: c }),
+  companySettings: () => request('/settings/'),
+  saveCompanySettings: (s) => request('/settings/', { method: 'PATCH', body: s }),
+  users: () => request('/users/'),
+  saveUser: (u) =>
+    u.id ? request(`/users/${u.id}/`, { method: 'PATCH', body: u }) : request('/users/', { method: 'POST', body: u }),
+  priceHistory: (productId) => request(`/products/${productId}/price-history/`),
+  movementFacets: () => request('/movements/facets/'),
+  movementsExportUrl: (params) => `${BASE}/movements/export/${qs(params)}`,
+  receipts: (params) => request(`/receipts/${qs(params)}`),
+  receipt: (id) => request(`/receipts/${id}/`),
+  saveReceipt: (r) =>
+    r.id ? request(`/receipts/${r.id}/`, { method: 'PATCH', body: r }) : request('/receipts/', { method: 'POST', body: r }),
+  validateReceipt: (id) => request(`/receipts/${id}/validate/`, { method: 'POST' }),
+  deleteReceipt: (id) => request(`/receipts/${id}/`, { method: 'DELETE' }),
+  partners: () => request('/partners/'),
+  savePartner: (p) =>
+    p.id ? request(`/partners/${p.id}/`, { method: 'PATCH', body: p }) : request('/partners/', { method: 'POST', body: p }),
+  partnerBalances: () => request('/partners/balances/'),
+  loans: (params) => request(`/loans/${qs(params)}`),
+  loan: (id) => request(`/loans/${id}/`),
+  createLoan: (l) => request('/loans/', { method: 'POST', body: l }),
+  loanReturn: (id, body) => request(`/loans/${id}/returns/`, { method: 'POST', body }),
+  audit: (params) => request(`/audit/${qs(params)}`),
 }

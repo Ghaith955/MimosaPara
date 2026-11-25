@@ -1,55 +1,101 @@
-import { useState } from 'react'
-import { Plus, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, History } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ArrowDownToLine, ArrowUpFromLine, Download, Handshake, History, SlidersHorizontal, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { n, price, dateTime } from '../lib/format'
+import { documentPath } from '../lib/stock'
 import { Empty, ErrorState, Loader, useFetch } from '../components/ui'
+import { useUser } from '../lib/user'
 
-const FILTERS = [
-  { key: '', label: 'Tous' },
-  { key: 'in', label: 'Entrées' },
-  { key: 'out', label: 'Sorties' },
-  { key: 'adjust', label: 'Ajustements' },
-]
-const ICON = { in: ArrowDownToLine, out: ArrowUpFromLine, adjust: SlidersHorizontal }
+const EMPTY_FILTERS = { date_from: '', date_to: '', type: '', product: '', partner: '', user: '', q: '' }
+
+function rowKind(m) {
+  if (m.type === 'ADJUSTMENT') return { tone: 'adjust', Icon: SlidersHorizontal }
+  if (m.type.startsWith('LOAN')) return { tone: m.quantity > 0 ? 'in' : 'out', Icon: Handshake }
+  return m.quantity > 0 ? { tone: 'in', Icon: ArrowDownToLine } : { tone: 'out', Icon: ArrowUpFromLine }
+}
 
 export default function Movements({ onNewMovement, refreshKey }) {
-  const [type, setType] = useState('')
-  const [q, setQ] = useState('')
-  const { data, loading, error, reload } = useFetch(() => api.movements({ type, q, limit: 150 }), [type, q, refreshKey])
+  const { isAdmin } = useUser()
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const { data: facets } = useFetch(api.movementFacets)
+  const { data: products } = useFetch(() => api.products(), [])
+  const { data, loading, error, reload } = useFetch(() => api.movements({ ...filters, limit: 300 }), [filters, refreshKey])
+  const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
+  const active = Object.values(filters).some(Boolean)
 
   // Regroupe par jour pour une lecture façon registre
-  const days = []
-  for (const m of data || []) {
-    const key = new Date(m.created_at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-    if (!days.length || days[days.length - 1].key !== key) days.push({ key, items: [] })
-    days[days.length - 1].items.push(m)
-  }
+  const days = useMemo(() => {
+    const out = []
+    for (const m of data || []) {
+      const key = new Date(m.created_at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      if (!out.length || out[out.length - 1].key !== key) out.push({ key, items: [] })
+      out[out.length - 1].items.push(m)
+    }
+    return out
+  }, [data])
 
   return (
     <div className="page">
       <header className="pagehead">
         <div>
           <h1>Mouvements</h1>
-          <p className="pagehead__sub">Registre des entrées, sorties et corrections d’inventaire</p>
+          <p className="pagehead__sub">Registre complet : réceptions, ventes, prêts, retours et ajustements</p>
         </div>
         <div className="pagehead__actions">
-          <button className="btn btn--primary" onClick={() => onNewMovement()}>
-            <Plus size={17} /> Nouveau mouvement
-          </button>
+          <a className="btn" href={api.movementsExportUrl(filters)} download>
+            <Download size={17} /> Exporter en CSV
+          </a>
+          {isAdmin && (
+            <button className="btn btn--primary" onClick={() => onNewMovement()}>
+              <SlidersHorizontal size={17} /> Ajuster le stock
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="toolbar">
-        <label className="search search--inline">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrer par produit ou marque" aria-label="Filtrer les mouvements" />
+      <div className="card filters" role="search" aria-label="Filtrer les mouvements">
+        <label className="filter">
+          <span>Du</span>
+          <input type="date" value={filters.date_from} max={filters.date_to || undefined} onChange={set('date_from')} />
         </label>
-        <div className="segmented" role="tablist">
-          {FILTERS.map((f) => (
-            <button key={f.key} role="tab" aria-selected={type === f.key} className={type === f.key ? 'is-on' : ''} onClick={() => setType(f.key)}>
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <label className="filter">
+          <span>Au</span>
+          <input type="date" value={filters.date_to} min={filters.date_from || undefined} onChange={set('date_to')} />
+        </label>
+        <label className="filter">
+          <span>Type</span>
+          <select value={filters.type} onChange={set('type')}>
+            <option value="">Tous</option>
+            {facets?.types.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </label>
+        <label className="filter filter--wide">
+          <span>Produit</span>
+          <select value={filters.product} onChange={set('product')}>
+            <option value="">Tous</option>
+            {products?.map((p) => <option key={p.id} value={p.id}>{p.brand} {p.name}</option>)}
+          </select>
+        </label>
+        <label className="filter">
+          <span>Partenaire</span>
+          <select value={filters.partner} onChange={set('partner')}>
+            <option value="">Tous</option>
+            {facets?.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label className="filter">
+          <span>Utilisateur</span>
+          <select value={filters.user} onChange={set('user')}>
+            <option value="">Tous</option>
+            {facets?.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+        </label>
+        {active && (
+          <button type="button" className="btn btn--ghost btn--small filters__reset" onClick={() => setFilters(EMPTY_FILTERS)}>
+            <X size={15} /> Effacer
+          </button>
+        )}
       </div>
 
       {loading && !data ? (
@@ -58,8 +104,8 @@ export default function Movements({ onNewMovement, refreshKey }) {
         <ErrorState error={error} onRetry={reload} />
       ) : days.length === 0 ? (
         <article className="card">
-          <Empty icon={History} title="Aucun mouvement" action={<button className="btn btn--primary" onClick={() => onNewMovement()}>Enregistrer un mouvement</button>}>
-            Les réceptions et ventes enregistrées apparaîtront ici.
+          <Empty icon={History} title={active ? 'Aucun mouvement pour ces filtres' : 'Aucun mouvement'}>
+            {active ? 'Élargissez la période ou retirez un filtre.' : 'Les ventes, réceptions et prêts apparaîtront ici.'}
           </Empty>
         </article>
       ) : (
@@ -69,19 +115,29 @@ export default function Movements({ onNewMovement, refreshKey }) {
               <h2 className="ledger__day">{d.key}</h2>
               <ul>
                 {d.items.map((m) => {
-                  const Icon = ICON[m.type]
-                  const sign = m.type === 'in' ? '+' : m.type === 'out' ? '−' : m.quantity >= 0 ? '+' : '−'
+                  const { tone, Icon } = rowKind(m)
+                  const path = documentPath(m.document)
+                  const details = [
+                    m.product_brand,
+                    m.lot_label && `lot ${m.lot_label}`,
+                    m.partner_name,
+                    m.user_name && `par ${m.user_name}`,
+                  ].filter(Boolean).join(' · ')
                   return (
-                    <li key={m.id} className={`ledger__row ledger__row--${m.type}`}>
+                    <li key={m.id} className={`ledger__row ledger__row--${tone}`}>
                       <span className="ledger__icon"><Icon size={16} /></span>
                       <span className="ledger__prod">
                         <strong>{m.product_name}</strong>
-                        <small>{m.product_brand}{m.lot_label ? ` · lot ${m.lot_label}` : ''}{m.note ? ` · ${m.note}` : ''}</small>
+                        <small>{details}{m.note ? ` · ${m.note}` : ''}</small>
                       </span>
-                      <span className="ledger__reason">{m.reason_label}</span>
+                      <span className="ledger__reason">
+                        {m.type_label}
+                        {m.reason_label ? ` · ${m.reason_label}` : ''}
+                        {path && <> · <Link to={path} className="textlink">{m.document.number}</Link></>}
+                      </span>
                       <span className="ledger__time muted">{dateTime(m.created_at).split(' ').pop()}</span>
                       <span className="ledger__amount num muted">{Number(m.unit_price) ? price(m.unit_price * Math.abs(m.quantity)) : ''}</span>
-                      <strong className="ledger__qty num">{sign}{n(Math.abs(m.quantity))}</strong>
+                      <strong className="ledger__qty num">{m.quantity > 0 ? '+' : '−'}{n(Math.abs(m.quantity))}</strong>
                     </li>
                   )
                 })}

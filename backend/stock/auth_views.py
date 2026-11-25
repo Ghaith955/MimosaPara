@@ -1,4 +1,4 @@
-"""Connexion par session pour l'utilisateur unique de la parapharmacie."""
+"""Connexion par session. Deux rôles : admin et vendeuse (voir permissions.py)."""
 from django.contrib.auth import authenticate, login, logout
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
@@ -7,13 +7,17 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
+from .permissions import ROLES, role_of
+
 
 class LoginThrottle(AnonRateThrottle):
     rate = "10/min"
 
 
 def _user(u):
-    return {"username": u.username, "name": u.get_full_name() or u.username, "is_staff": u.is_staff}
+    role = role_of(u)
+    return {"id": u.id, "username": u.username, "name": u.get_full_name() or u.username,
+            "is_staff": u.is_staff, "role": role, "role_label": ROLES.get(role, "")}
 
 
 @api_view(["GET"])

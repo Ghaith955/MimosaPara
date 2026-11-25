@@ -11,7 +11,7 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 copy .env.example .env                       # puis mettre DJANGO_DEBUG=True pour le développement
 .venv\Scripts\python manage.py migrate
-.venv\Scripts\python manage.py seed          # crée le compte + données de démonstration (--reset pour recommencer)
+.venv\Scripts\python manage.py seed          # comptes admin + vendeuse et données de départ (--reset pour recommencer)
 .venv\Scripts\python manage.py runserver
 
 # 2. Interface React (port 5173) — dans un autre terminal
@@ -22,35 +22,56 @@ npm run dev
 
 Ouvrir http://localhost:5173. Vite redirige `/api` vers Django.
 
-## Compte
+## Comptes et rôles
 
-L'application a **un seul utilisateur** : `pharmacien`. `seed` le crée avec le mot de passe de la variable
-`PARASTOCK_DEV_PASSWORD`, ou à défaut un mot de passe tiré au sort qu'il affiche une seule fois.
-Changez-le avant de livrer :
+Deux rôles :
 
-```bash
-.venv\Scripts\python manage.py changepassword pharmacien
-```
+- **Administrateur** (`pharmacien`, ou tout superutilisateur Django) : tout, y compris les comptes, les
+  paramètres de la société, le journal d'audit, les ajustements de stock, l'annulation des factures et
+  l'archivage des produits. Il ouvre aussi `/admin`.
+- **Vendeuse** (tout autre compte actif) : ventes et factures, clients, fiches produits et prix,
+  bons de réception, prêts et emprunts entre parapharmacies, registre des mouvements et export CSV.
 
-Toute l'API exige d'être connecté (session Django + protection CSRF). Le même compte ouvre `/admin`.
+`seed` crée `pharmacien` (admin) et `vendeuse` s'ils n'existent pas, avec les mots de passe des variables
+`PARASTOCK_ADMIN_PASSWORD` et `PARASTOCK_VENDEUSE_PASSWORD`, ou à défaut des mots de passe tirés au sort
+affichés une seule fois. Les comptes se gèrent ensuite dans **Administration → Utilisateurs**.
+
+Toute l'API exige d'être connecté (session Django + protection CSRF) ; une action interdite au rôle répond 403.
 
 ## Fonctionnalités
 
-- **Tableau de bord** : disponibilité, valeur du stock, péremptions à 90 jours, flux entrées/sorties, chiffre d'affaires, produits à traiter, commande suggérée.
-- **Produits** : catalogue filtrable (état, catégorie, recherche, code-barres), fiche produit avec lots et **photo** (JPG/PNG/WebP, 5 Mo max ; redimensionnée à 800 px et convertie en WebP, métadonnées supprimées). Les photos sont stockées dans `backend/media/`.
-- **Mouvements** : entrées (par lot + date de péremption), sorties en **FEFO** (premier périmé, premier sorti), ajustements d'inventaire. Les sorties au-delà du stock sont refusées.
-- **Péremptions** : lots regroupés par échéance, sortie en un clic des lots périmés.
-- **Fournisseurs** : coordonnées et délais de livraison.
+- **Tableau de bord** : disponibilité, péremptions à 90 jours, flux entrées/sorties, produits à traiter,
+  commande suggérée. Valeur du stock et chiffre d'affaires : administrateur seulement.
+- **Produits** : catalogue filtrable, fiche avec description, lots, **photo** (JPG/PNG/WebP, 5 Mo max,
+  convertie en WebP 800 px) et **historique des prix** (qui, quand, ancien → nouveau prix).
+- **Factures** : client (numéro CLT-00001 automatique, matricule fiscal facultatif), prix TTC, HT/TVA par
+  taux, montant en lettres, QR code (JSON : n°, date, client, HT, TVA, TTC, matricule de la société).
+  Impression A4 directe ou PDF téléchargé sans Internet. Annulation (admin) : le stock revient dans ses lots.
+- **Réceptions** : bons de réception fournisseur en brouillon, puis validation qui fait entrer le stock.
+- **Prêts et emprunts** entre parapharmacies, retours partiels, soldes par partenaire, alerte des prêts
+  ouverts depuis plus de N jours (paramètre, 15 par défaut).
+- **Mouvements** : registre complet (réception, vente, annulation, prêt, emprunt, retours, ajustement),
+  filtres date / type / produit / partenaire / utilisateur, export CSV pour Excel.
+- **Règle du stock** : il ne bouge que par un mouvement, dans une transaction, en FEFO (premier périmé,
+  premier sorti, jamais un lot périmé vendu ou prêté). Toute sortie qui rendrait le stock négatif est refusée.
+- **Journal d'audit** (admin) : prix, réceptions, prêts et retours, ajustements, comptes et rôles, paramètres.
+- **Paramètres** (admin) : nom, adresse, téléphone et matricule fiscal de la société, alerte des prêts.
 
 ## API
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/dashboard/` | Indicateurs agrégés |
-| `/api/products/` | CRUD — filtres `q`, `status` (ok/low/out), `category`, `supplier` |
-| `/api/movements/` | Liste + création — filtres `type`, `product`, `q` |
+| `GET /api/dashboard/` | Indicateurs (montants réservés à l'admin) |
+| `/api/products/` | CRUD (suppression : admin) — `q`, `status`, `category`, `supplier` ; `…/{id}/price-history/` |
+| `/api/invoices/` | Liste, création, détail (QR) ; `POST …/{id}/cancel/` (admin) |
+| `/api/clients/` | Liste, création, modification — `q` |
+| `/api/receipts/` | Bons de réception ; `POST …/{id}/validate/` |
+| `/api/partners/`, `GET /api/partners/balances/` | Parapharmacies partenaires et soldes |
+| `/api/loans/` | Prêts / emprunts ; `POST …/{id}/returns/` |
+| `/api/movements/` | Registre — `type`, `product`, `partner`, `user`, `date_from`, `date_to`, `q` ; `…/export/` (CSV) ; `POST` = ajustement (admin) |
+| `/api/users/`, `/api/settings/`, `/api/audit/` | Administration (admin) |
 | `GET /api/lots/?within=90` | Lots en stock expirant sous N jours |
-| `/api/categories/`, `/api/suppliers/` | CRUD |
+| `/api/categories/`, `/api/suppliers/` | Lecture pour tous, écriture admin |
 
 ## Tests
 
@@ -140,7 +161,8 @@ Copiez régulièrement le dossier `backups/` hors de la machine (clé USB, cloud
 
 ### Checklist
 
-- [ ] Mot de passe du compte `pharmacien` changé
+- [ ] Mots de passe des comptes `pharmacien` et `vendeuse` changés
+- [ ] Coordonnées et matricule fiscal saisis dans Administration → Paramètres
 - [ ] `backend/.env` rempli, `DJANGO_DEBUG=False`
 - [ ] `check --deploy` sans avertissement (avec `DJANGO_HTTPS=True`)
 - [ ] PostgreSQL configuré

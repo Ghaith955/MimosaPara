@@ -1,22 +1,30 @@
-from datetime import datetime, timedelta
+import csv
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum, Value
 from django.db.models.functions import Coalesce, TruncMonth
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import MultiPartParser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .invoices import InvoiceCreateSerializer, InvoiceSerializer, cancel_invoice, create_invoice
-from .models import Category, Invoice, Lot, Product, StockMovement, Supplier
+from .models import AuditLog, Category, Invoice, Lot, PartnerParapharmacy, Product, StockMovement, Supplier
+from .audit import record
 from .images import normalize_product_image
+from .permissions import AdminOrReadOnly, IsAdmin, is_admin
 from .serializers import (
+    AdjustmentSerializer,
     CategorySerializer,
     ProductImageSerializer,
     LotSerializer,
+    PriceHistorySerializer,
     ProductSerializer,
     StockMovementSerializer,
     SupplierSerializer,
@@ -46,16 +54,25 @@ def products_with_qty():
 
 class CategoryViewSet(viewsets.ModelViewSet):
     serializer_class = CategorySerializer
+    permission_classes = [IsAuthenticated, AdminOrReadOnly]
     queryset = Category.objects.annotate(product_count=Count("products"))
 
 
 class SupplierViewSet(viewsets.ModelViewSet):
     serializer_class = SupplierSerializer
+    permission_classes = [IsAuthenticated, AdminOrReadOnly]
     queryset = Supplier.objects.annotate(product_count=Count("products"))
 
 
 class ProductViewSet(viewsets.ModelViewSet):
+    """Admin et vendeuse modifient les fiches et les prix ; seule l'admin supprime (archive)."""
+
     serializer_class = ProductSerializer
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsAdmin()]
+        return super().get_permissions()
 
     def get_queryset(self):
         qs = products_with_qty()
@@ -89,12 +106,18 @@ class ProductViewSet(viewsets.ModelViewSet):
             product.image.storage.delete(old)
         return Response({"image": product.image.url})
 
+    @action(detail=True, url_path="price-history")
+    def price_history(self, request, pk=None):
+        rows = self.get_object().price_history.select_related("user")[:100]
+        return Response(PriceHistorySerializer(rows, many=True).data)
+
     def destroy(self, request, *args, **kwargs):
         product = self.get_object()
-        if product.movements.exists():
+        if product.movements.exists() or product.invoice_lines.exists() or product.receipt_lines.exists() or product.loan_lines.exists():
             # On garde l'historique : archivage plutôt que suppression.
             product.is_active = False
             product.save(update_fields=["is_active"])
+            record(request.user, AuditLog.PRODUCT_ARCHIVED, product, {"is_active": [True, False]})
             return Response({"archived": True}, status=status.HTTP_200_OK)
         return super().destroy(request, *args, **kwargs)
 
@@ -110,26 +133,86 @@ class LotViewSet(viewsets.ReadOnlyModelViewSet):
         return qs
 
 
-class MovementViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+def date_param(value, name):
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValidationError({name: "Date attendue au format AAAA-MM-JJ."})
+
+
+class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Registre des mouvements : lecture et export CSV pour tous, ajustements pour l'admin.
+
+    Les autres mouvements naissent de leur document : facture (SALE), bon de réception
+    (SUPPLIER_DELIVERY), prêt ou emprunt (LOAN_*).
+    """
+
     serializer_class = StockMovementSerializer
 
-    def get_queryset(self):
-        qs = StockMovement.objects.select_related("product", "lot")
+    def get_permissions(self):
+        if self.action == "create":
+            return [IsAuthenticated(), IsAdmin()]
+        return super().get_permissions()
+
+    def filtered(self):
+        qs = StockMovement.objects.select_related("product", "lot", "partner", "user", "invoice", "receipt", "loan")
         p = self.request.query_params
         if t := p.get("type"):
-            qs = qs.filter(type=t)
-        if prod := p.get("product"):
-            qs = qs.filter(product_id=prod)
-        if q := p.get("q"):
-            qs = qs.filter(Q(product__name__icontains=q) | Q(product__brand__icontains=q))
-        return qs[: int_param(p.get("limit", 200), "limit", 1, 1000)]
+            types = t.split(",")
+            known = {k for k, _ in StockMovement.TYPES}
+            if not set(types) <= known:
+                raise ValidationError({"type": "Type de mouvement inconnu."})
+            qs = qs.filter(type__in=types)
+        for param, field in (("product", "product_id"), ("partner", "partner_id"), ("user", "user_id")):
+            if value := p.get(param):
+                qs = qs.filter(**{field: int_param(value, param, 1, 2**31)})
+        if d := p.get("date_from"):
+            qs = qs.filter(created_at__date__gte=date_param(d, "date_from"))
+        if d := p.get("date_to"):
+            qs = qs.filter(created_at__date__lte=date_param(d, "date_to"))
+        if q := p.get("q", "").strip():
+            qs = qs.filter(Q(product__name__icontains=q) | Q(product__brand__icontains=q) | Q(product__barcode__icontains=q))
+        return qs
+
+    def get_queryset(self):
+        return self.filtered()[: int_param(self.request.query_params.get("limit", 200), "limit", 1, 1000)]
 
     def create(self, request, *args, **kwargs):
-        # Une vente peut toucher plusieurs lots (FEFO) : on renvoie toutes les lignes créées.
-        ser = self.get_serializer(data=request.data)
+        ser = AdjustmentSerializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        ser.save()
-        return Response(self.get_serializer(ser.created, many=True).data, status=status.HTTP_201_CREATED)
+        movements = ser.save()
+        return Response(StockMovementSerializer(movements, many=True).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False)
+    def facets(self, request):
+        """Choix des filtres : types, partenaires et personnes qui ont déjà fait des mouvements."""
+        User = get_user_model()
+        users = User.objects.filter(pk__in=StockMovement.objects.exclude(user=None).values("user")).order_by("username")
+        return Response({
+            "types": [{"value": k, "label": v} for k, v in StockMovement.TYPES],
+            "partners": list(PartnerParapharmacy.objects.values("id", "name")),
+            "users": [{"id": u.id, "name": u.get_full_name() or u.username} for u in users],
+        })
+
+    @action(detail=False)
+    def export(self, request):
+        """CSV pour Excel (séparateur « ; », décimales à virgule, UTF-8 avec BOM), mêmes filtres que la liste."""
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="mouvements-{timezone.localdate():%Y%m%d}.csv"'
+        response.write("\ufeff")
+        writer = csv.writer(response, delimiter=";")
+        writer.writerow(["Date", "Type", "Produit", "Marque", "Code-barres", "Lot", "Quantité", "Prix unitaire (DT)",
+                         "Partenaire", "Utilisateur", "Document", "Motif", "Note"])
+        for mv in self.filtered().iterator(chunk_size=500):
+            doc = mv.invoice or mv.receipt or mv.loan
+            writer.writerow([
+                timezone.localtime(mv.created_at).strftime("%d/%m/%Y %H:%M"),
+                mv.get_type_display(), mv.product.name, mv.product.brand, mv.product.barcode,
+                mv.lot.lot_number if mv.lot else "", mv.signed_quantity, f"{mv.unit_price:.3f}".replace(".", ","),
+                mv.partner.name if mv.partner else "", (mv.user.get_full_name() or mv.user.username) if mv.user else "",
+                doc.number if doc else "", mv.get_reason_display(), mv.note,
+            ])
+        return response
 
 
 class InvoiceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -138,22 +221,28 @@ class InvoiceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
     serializer_class = InvoiceSerializer
 
     def get_queryset(self):
-        qs = Invoice.objects.prefetch_related("lines__product")
+        qs = Invoice.objects.select_related("client").prefetch_related("lines__product")
         p = self.request.query_params
-        if q := p.get("q"):
-            qs = qs.filter(Q(number__icontains=q) | Q(customer_name__icontains=q))
+        if q := p.get("q", "").strip():
+            qs = qs.filter(
+                Q(number__icontains=q) | Q(client__number__icontains=q)
+                | Q(client__first_name__icontains=q) | Q(client__last_name__icontains=q)
+            )
         return qs[: int_param(p.get("limit", 200), "limit", 1, 1000)] if self.action == "list" else qs
+
+    def retrieve(self, request, pk=None):
+        return Response(InvoiceSerializer(self.get_object(), context={"detail": True}).data)
 
     def create(self, request):
         ser = InvoiceCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        invoice = create_invoice(ser.validated_data)
+        invoice = create_invoice(ser.validated_data, user=request.user)
         return Response(InvoiceSerializer(self.get_queryset().get(pk=invoice.pk)).data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, IsAdmin])
     def cancel(self, request, pk=None):
-        cancel_invoice(self.get_object())
-        return Response(InvoiceSerializer(self.get_queryset().get(pk=pk)).data)
+        cancel_invoice(self.get_object(), user=request.user)
+        return Response(InvoiceSerializer(self.get_queryset().get(pk=pk), context={"detail": True}).data)
 
 
 def _month_starts(n):
@@ -202,9 +291,13 @@ def dashboard(request):
     by_month = {(y, m): {"in": 0, "out": 0, "revenue": 0.0} for y, m in months}
     for r in rows:
         key = (r["month"].year, r["month"].month)
-        if key in by_month and r["type"] in ("in", "out"):
-            by_month[key][r["type"]] += r["qty"]
-            if r["type"] == "out":
+        if key not in by_month:
+            continue
+        if r["type"] in StockMovement.INCOMING:
+            by_month[key]["in"] += r["qty"]
+        elif r["type"] in StockMovement.OUTGOING:
+            by_month[key]["out"] += r["qty"]
+            if r["type"] == StockMovement.SALE:
                 by_month[key]["revenue"] += float(r["amount"])
     monthly = [
         {"label": MONTHS_FR[m - 1], "year": y, "partial": (y, m) == months[-1], **by_month[(y, m)]}
@@ -214,7 +307,7 @@ def dashboard(request):
     # Rotation : unités vendues sur 30 jours
     last30 = timezone.now() - timedelta(days=30)
     top = (
-        valid_moves.filter(type="out", reason="sale", created_at__gte=last30)
+        valid_moves.filter(type=StockMovement.SALE, created_at__gte=last30)
         .values("product_id", "product__name", "product__brand", "product__category__color")
         .annotate(units=Sum("quantity"), revenue=Sum(money))
         .order_by("-units")[:5]
@@ -258,15 +351,16 @@ def dashboard(request):
     ][:8]
 
     def sales_between(a, b):
-        agg = valid_moves.filter(type="out", reason="sale", created_at__gte=a, created_at__lt=b).aggregate(
+        agg = valid_moves.filter(type=StockMovement.SALE, created_at__gte=a, created_at__lt=b).aggregate(
             v=Coalesce(Sum(money), Value(Decimal("0")), output_field=DecimalField()), u=Coalesce(Sum("quantity"), 0))
         return float(agg["v"]), agg["u"]
 
     now = timezone.now()
     cur, cur_units = sales_between(now - timedelta(days=30), now)
     prev, _ = sales_between(now - timedelta(days=60), now - timedelta(days=30))
-    return Response({
+    data = {
         "generated_at": timezone.now(),
+        "financials": True,
         "kpis": {
             "products": total,
             "units": units,
@@ -296,4 +390,18 @@ def dashboard(request):
         "categories": categories,
         "attention": attention[:10],
         "reorder": reorder,
-    })
+    }
+    return Response(data if is_admin(request.user) else without_financials(data))
+
+
+def without_financials(data):
+    """Vue vendeuse : mêmes alertes de stock, sans valeurs ni chiffre d'affaires (rapports admin)."""
+    for key in ("stock_value", "retail_value", "at_risk_value"):
+        data["kpis"].pop(key)
+    for rows, key in ((data["monthly"], "revenue"), (data["top_products"], "revenue"),
+                      (data["categories"], "value"), (data["reorder"], "cost")):
+        for row in rows:
+            row.pop(key)
+    data["revenue_trend"] = None
+    data["financials"] = False
+    return data

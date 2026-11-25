@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import { n, price, date, STATUS, expiryTone } from '../lib/format'
 import { StockBlister } from '../components/Blister'
 import { Badge, Brand, Empty, ErrorState, Field, Loader, Modal, useFetch, useToast, useFocusFirstError } from '../components/ui'
+import { useUser } from '../lib/user'
 
 const FILTERS = [
   { key: '', label: 'Tous' },
@@ -14,6 +15,7 @@ const FILTERS = [
 ]
 
 export default function Products({ onNewMovement, refreshKey }) {
+  const { isAdmin } = useUser()
   const [params, setParams] = useSearchParams()
   const q = params.get('q') || ''
   const status = params.get('status') || ''
@@ -141,9 +143,11 @@ export default function Products({ onNewMovement, refreshKey }) {
                       <td className="right num">{price(p.sale_price)}</td>
                       <td><Badge tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Badge></td>
                       <td className="right nowrap">
-                        <button className="iconbtn" onClick={() => onNewMovement({ product: p.id })} aria-label={`Mouvement pour ${p.name}`} title="Entrée / sortie">
-                          <ArrowLeftRight size={16} />
-                        </button>
+                        {isAdmin && (
+                          <button className="iconbtn" onClick={() => onNewMovement({ product: p.id })} aria-label={`Ajuster le stock de ${p.name}`} title="Ajuster le stock">
+                            <ArrowLeftRight size={16} />
+                          </button>
+                        )}
                         <button className="iconbtn" onClick={() => setEditing(p)} aria-label={`Modifier ${p.name}`} title="Modifier">
                           <Pencil size={16} />
                         </button>
@@ -231,10 +235,12 @@ function PhotoPicker({ current, error, onPick, onRemove }) {
   )
 }
 
-const EMPTY = { name: '', brand: '', barcode: '', category: '', supplier: '', purchase_price: '', sale_price: '', min_stock: 5, max_stock: 40, location: '' }
+const EMPTY = { name: '', brand: '', description: '', barcode: '', category: '', supplier: '', purchase_price: '', sale_price: '', tva_rate: '19.00', min_stock: 5, max_stock: 40, location: '' }
+const TVA_RATES = ['0.00', '7.00', '13.00', '19.00']
 
 function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
   const toast = useToast()
+  const { isAdmin } = useUser()
   const isNew = !product.id
   const [form, setForm] = useState(() => ({ ...EMPTY, ...product, supplier: product.supplier ?? '' }))
   const [errors, setErrors] = useState({})
@@ -307,7 +313,7 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
         </div>
       ) : (
         <>
-          {!isNew && <button type="button" className="btn btn--danger-ghost" onClick={() => setConfirming(true)}>Retirer du catalogue</button>}
+          {!isNew && isAdmin && <button type="button" className="btn btn--danger-ghost" onClick={() => setConfirming(true)}>Retirer du catalogue</button>}
           <span className="spacer" />
           <button type="button" className="btn btn--ghost" onClick={onClose}>Annuler</button>
           <button className="btn btn--primary" form="product-form" disabled={saving}>
@@ -354,6 +360,13 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
         <Field label="Prix de vente (DT)" error={err('sale_price')} hint={margin != null ? `Marge : ${margin.toFixed(1)} %` : null}>
           <input type="number" step="0.001" min="0" value={form.sale_price} onChange={set('sale_price')} />
         </Field>
+        <Field label="TVA" error={err('tva_rate')} hint={isAdmin ? 'Le prix de vente est TTC' : 'Modifiable par l’administrateur'}>
+          <select value={form.tva_rate} onChange={set('tva_rate')} disabled={!isAdmin}>
+            {[...new Set([...TVA_RATES, form.tva_rate])].map((r) => (
+              <option key={r} value={r}>{Number(r).toLocaleString('fr-FR')} %</option>
+            ))}
+          </select>
+        </Field>
         <Field label="Seuil d'alerte" error={err('min_stock')} hint="Stock bas en dessous de ce nombre">
           <input type="number" min="0" value={form.min_stock} onChange={set('min_stock')} />
         </Field>
@@ -362,6 +375,9 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
         </Field>
         <Field label="Emplacement" error={err('location')} hint="Rayon ou étagère">
           <input value={form.location} onChange={set('location')} placeholder="Ex. A3…" />
+        </Field>
+        <Field label="Description" error={err('description')} span={2}>
+          <textarea value={form.description} onChange={set('description')} rows={3} maxLength={2000} />
         </Field>
       </form>
 
@@ -385,6 +401,26 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
           )}
         </section>
       )}
+      {!isNew && <PriceHistory productId={product.id} />}
     </Modal>
+  )
+}
+
+function PriceHistory({ productId }) {
+  const { data } = useFetch(() => api.priceHistory(productId), [productId])
+  if (!data?.length) return null
+  return (
+    <section className="lots pricehistory">
+      <h3>Historique des prix</h3>
+      <ul>
+        {data.map((h) => (
+          <li key={h.id}>
+            <span>{h.field_label}</span>
+            <span className="num">{price(h.old_price)} → <strong>{price(h.new_price)}</strong></span>
+            <span className="muted small">{h.user_name} · {date(h.changed_at)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

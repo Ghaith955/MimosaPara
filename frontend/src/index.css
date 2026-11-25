@@ -1125,11 +1125,25 @@ button, a, input, select, label { touch-action: manipulation; }
 .invoice__total { margin: 0; display: grid; gap: 6px; }
 .invoice__total .is-grand { padding-top: 8px; border-top: 2px solid var(--pine); }
 .invoice__total .is-grand dd { font-family: var(--font-display); font-size: 22px; color: var(--pine); }
-.invoice__note { margin-top: 20px; font-size: 13.5px; color: var(--muted); }
-.invoice__thanks { margin-top: 28px; text-align: center; color: var(--muted); font-size: 13px; }
+.invoice__client {
+  display: flex; flex-direction: column; gap: 1px; margin-top: 18px; padding: 12px 16px;
+  border: 1px solid var(--line); border-radius: 12px; font-size: 14px; color: var(--muted);
+  break-inside: avoid;
+}
+.invoice__client strong { color: var(--ink); font-size: 16px; font-weight: 600; }
+.invoice__label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+/* Bas de facture : texte à gauche, QR code dans le coin inférieur droit (code de 31 mm imprimé, minimum 30) */
+.invoice__end { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 24px; break-inside: avoid; }
+.invoice__endtext { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.invoice__note { font-size: 13.5px; color: var(--muted); }
+.invoice__thanks { color: var(--muted); font-size: 13px; }
+.invoice__qr { flex: none; display: block; width: 37mm; height: 37mm; image-rendering: pixelated; } /* taille exacte : InvoiceSheet */
 .invoice.is-cancelled .invoice__lines, .invoice.is-cancelled .invoice__foot { opacity: 0.55; }
 /* Pendant la création du PDF : la feuille seule, sans cadre d'écran */
-.invoice.is-capturing { max-width: 820px; border: 0; box-shadow: none; border-radius: 0; padding: 8px; }
+.invoice.is-capturing { width: 182mm; max-width: none; border: 0; box-shadow: none; border-radius: 0; padding: 0; }
+/* html2canvas dessine les chiffres sans tabular-nums mais les place d'après la mise en page : on aligne les deux. */
+.invoice.is-capturing, .invoice.is-capturing * { font-variant-numeric: normal; }
+/* 182 mm = largeur utile d'une page A4 avec 14 mm de marge : le PDF garde les tailles réelles (QR 32 mm). */
 
 @media (max-width: 1000px) {
   .invoice-editor { grid-template-columns: 1fr; }
@@ -1152,7 +1166,14 @@ button, a, input, select, label { touch-action: manipulation; }
   .shell { display: block; }
   .content { padding: 0; }
   .page { max-width: none; }
-  .invoice { max-width: none; padding: 14mm; border: 0; box-shadow: none; border-radius: 0; }
+  .invoice { max-width: none; padding: 0 14mm; border: 0; box-shadow: none; border-radius: 0; }
+  .invoice__frame { display: table; width: 100%; border-collapse: collapse; }
+  .invoice__frame > thead { display: table-header-group; }
+  .invoice__frame > tfoot { display: table-footer-group; }
+  .invoice__frame > tbody { display: table-row-group; }
+  .invoice__frame > * > tr { display: table-row; }
+  .invoice__frame > * > tr > td { display: table-cell; padding: 0; }
+  .invoice__gap { display: block; height: 14mm; }
   .invoice__lines th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
@@ -1160,4 +1181,96 @@ button, a, input, select, label { touch-action: manipulation; }
 @media (pointer: coarse) {
   .iconbtn, .iconbtn--ring { width: 44px; height: 44px; }
   .btn--small { height: 44px; }
+}
+
+/* ---------- Clients, paramètres ---------- */
+.cellstack { display: flex; flex-direction: column; line-height: 1.3; }
+.cellstack small { font-size: 12px; }
+.clientpick { display: flex; flex-direction: column; gap: 6px; }
+.clientpick__results { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sheet); }
+.clientpick__results button {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; text-align: left;
+  transition: background-color 120ms var(--ease-out);
+}
+.clientpick__results button:hover, .clientpick__results button:focus-visible { background: var(--mint); }
+.clientpick__results small { color: var(--muted); font-size: 12.5px; }
+.clientpick__new { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; border: 0; background: transparent; padding: 2px 0; }
+.clientchip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--mint); }
+.clientchip__text { display: flex; flex-direction: column; min-width: 0; }
+.clientchip__text strong { font-weight: 600; }
+.clientchip__text small { color: var(--muted); font-size: 12.5px; }
+.field textarea { height: auto; min-height: 84px; padding: 10px 12px; resize: vertical; line-height: 1.5; }
+.field textarea:focus { outline: 0; border-color: var(--officine); box-shadow: 0 0 0 3px var(--officine-soft); }
+.settings { max-width: 760px; }
+.settings__title { font-size: 15px; font-weight: 600; color: var(--pine); padding-top: 6px; }
+.settings__title:not(:first-child) { margin-top: 10px; padding-top: 16px; border-top: 1px solid var(--line-2); }
+.settings__foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+
+/* ---------- Rôles ---------- */
+.navgroup { display: block; margin: 14px 12px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.badge--neutral { background: var(--line-2); color: var(--ink); }
+.table tr.is-muted td { color: var(--muted); }
+.grid--kpi.grid--kpi2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid--kpi.grid--kpi2 > :last-child { grid-column: auto; }
+.pricehistory li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.typepick--two { grid-template-columns: repeat(2, 1fr); }
+
+/* ---------- Mouvements : filtres ---------- */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; padding: 14px 16px; }
+.filter { display: flex; flex-direction: column; gap: 4px; min-width: 130px; flex: 1 1 130px; }
+.filter--wide { flex: 2 1 220px; }
+.filter span { font-size: 12px; font-weight: 600; color: var(--muted); }
+.filter input, .filter select {
+  height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--sheet); min-width: 0;
+}
+.filter input:focus, .filter select:focus { outline: 0; border-color: var(--officine); box-shadow: 0 0 0 3px var(--officine-soft); }
+.filters__reset { flex: none; }
+
+/* ---------- Réceptions, prêts : lignes ---------- */
+.cellinput--text { width: 130px; text-align: left; }
+.cellinput--date { width: 150px; text-align: left; }
+.cellerror { display: block; margin-top: 4px; color: var(--coral); font-size: 12px; font-weight: 600; text-align: left; white-space: normal; }
+.formerror { margin: 0; padding: 10px 16px; background: var(--coral-soft); color: #a3362b; font-weight: 600; font-size: 14px; }
+.confirm--stack { flex-direction: column; align-items: stretch; }
+.confirm--stack p { min-width: 0; font-weight: 500; }
+.loanpick { padding: 16px 16px 0; }
+.direction { display: inline-flex; align-items: center; gap: 4px; color: var(--pine); font-weight: 500; }
+.direction--in { color: var(--officine); }
+.table tr.is-late td { background: #fdf3f1; }
+.returnbar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line-2); }
+.returnbar__note { flex: 1 1 240px; }
+.returnbar__note input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sheet); }
+
+/* ---------- Partenaires ---------- */
+.partners { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; align-items: start; }
+.partner { display: flex; flex-direction: column; gap: 14px; }
+.partner--late { border-color: #e9b8b1; }
+.partner__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.partner__head h2 { font-family: var(--font-display); font-size: 19px; color: var(--pine); letter-spacing: -0.01em; }
+.partner__actions { display: flex; align-items: center; gap: 6px; }
+.partner__alert { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--coral-soft); color: #a3362b; font-weight: 600; font-size: 13.5px; }
+.partner__balance { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.owed { padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; }
+.owed h3 { margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.owed ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.owed li { display: flex; justify-content: space-between; gap: 8px; }
+.owed li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.partner__loans { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.partner__loans li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; }
+.partner__loans li.is-late { background: #fdf3f1; }
+@media (max-width: 640px) {
+  .partner__balance { grid-template-columns: 1fr; }
+  .partners { grid-template-columns: 1fr; }
+  .partner__loans li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .partner__loans li > .num:not(.invnum) { display: none; }
+}
+
+/* ---------- Journal d'audit ---------- */
+.auditchanges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+
+/* Cadre d'impression de la facture : invisible à l'écran et dans le PDF téléchargé */
+@media screen {
+  .invoice__frame, .invoice__frame > *, .invoice__frame > * > tr, .invoice__frame > * > tr > td { display: block; }
+  .invoice__gap { display: none; }
 }

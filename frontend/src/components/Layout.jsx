@@ -6,6 +6,13 @@ import {
   Package,
   ArrowLeftRight,
   ReceiptText,
+  UsersRound,
+  Settings2,
+  UserCog,
+  PackageCheck,
+  Handshake,
+  Building2,
+  ScrollText,
   CalendarClock,
   Truck,
   Search,
@@ -20,8 +27,19 @@ const NAV = [
   { to: '/produits', label: 'Produits', icon: Package },
   { to: '/mouvements', label: 'Mouvements', icon: ArrowLeftRight },
   { to: '/factures', label: 'Factures', icon: ReceiptText },
+  { to: '/clients', label: 'Clients', icon: UsersRound },
+  { to: '/receptions', label: 'Réceptions', icon: PackageCheck },
+  { to: '/prets', label: 'Prêts', icon: Handshake },
+  { to: '/partenaires', label: 'Partenaires', icon: Building2 },
   { to: '/peremptions', label: 'Péremptions', icon: CalendarClock },
   { to: '/fournisseurs', label: 'Fournisseurs', icon: Truck },
+]
+
+// Pages de l'admin : absentes du menu de la vendeuse (et gardées par RequireAdmin côté routes).
+const ADMIN_NAV = [
+  { to: '/utilisateurs', label: 'Utilisateurs', icon: UserCog },
+  { to: '/parametres', label: 'Paramètres', icon: Settings2 },
+  { to: '/journal', label: 'Journal d’audit', icon: ScrollText },
 ]
 
 export const APP_NAME = 'Mimosa Para'
@@ -83,6 +101,17 @@ export default function Layout({ user, onLogout }) {
               {label}
             </NavLink>
           ))}
+          {user.role === 'admin' && (
+            <>
+              <span className="navgroup">Administration</span>
+              {ADMIN_NAV.map(({ to, label, icon: Icon }) => (
+                <NavLink key={to} to={to} onClick={() => setOpen(false)} className="navlink">
+                  <Icon size={19} strokeWidth={1.8} />
+                  {label}
+                </NavLink>
+              ))}
+            </>
+          )}
         </nav>
         {user.is_staff && (
           <a className="sidebar__admin" href="/admin/" target="_blank" rel="noreferrer">
@@ -122,7 +151,7 @@ export default function Layout({ user, onLogout }) {
             <span className="user__avatar">{user.name.slice(0, 2).toUpperCase()}</span>
             <span className="user__meta">
               <strong>{user.name}</strong>
-              <small>Responsable stock</small>
+              <small>{user.role_label}</small>
             </span>
             <button className="iconbtn" onClick={onLogout} aria-label="Se déconnecter" title="Se déconnecter">
               <LogOut size={18} />

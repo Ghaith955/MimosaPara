@@ -5,10 +5,12 @@ import { n, dt, pct } from '../lib/format'
 import Blister, { toSegments } from '../components/Blister'
 import { FlowBars, RevenueLine, CategoryStack } from '../components/Charts'
 import { Badge, Brand, Loader, ErrorState, Empty, useFetch } from '../components/ui'
+import { useUser } from '../lib/user'
 
 const PRIORITY = { high: ['danger', 'Urgent'], medium: ['warn', 'À prévoir'], low: ['ok', 'Faible'] }
 
 export default function Dashboard({ onNewMovement }) {
+  const { isAdmin } = useUser()
   const { data, loading, error, reload } = useFetch(api.dashboard)
   if (loading && !data) return <Loader variant="page" />
   if (error) return <ErrorState error={error} onRetry={reload} />
@@ -29,7 +31,8 @@ export default function Dashboard({ onNewMovement }) {
   ]
   const totalIn = monthly.reduce((s, m) => s + m.in, 0)
   const totalOut = monthly.reduce((s, m) => s + m.out, 0)
-  const up = (trend.change ?? 0) >= 0
+  const up = (trend?.change ?? 0) >= 0
+  const money = data.financials // valeurs et chiffre d'affaires : vue admin seulement
 
   return (
     <div className="page">
@@ -42,13 +45,19 @@ export default function Dashboard({ onNewMovement }) {
           <Link to="/produits" className="btn btn--ghost">
             Voir les produits
           </Link>
-          <button className="btn btn--primary" onClick={() => onNewMovement()}>
-            <Plus size={17} /> Nouveau mouvement
-          </button>
+          {isAdmin ? (
+            <button className="btn btn--primary" onClick={() => onNewMovement()}>
+              <Plus size={17} /> Ajuster le stock
+            </button>
+          ) : (
+            <Link to="/factures/nouvelle" className="btn btn--primary">
+              <Plus size={17} /> Nouvelle facture
+            </Link>
+          )}
         </div>
       </header>
 
-      <section className="grid grid--kpi">
+      <section className={`grid grid--kpi ${money ? '' : 'grid--kpi2'}`}>
         <article className="card kpi">
           <h2 className="card__title">Disponibilité des produits</h2>
           <div className="kpi__body">
@@ -74,7 +83,7 @@ export default function Dashboard({ onNewMovement }) {
           <Blister segments={healthSegs} cells={30} columns={15} label={`${kpis.healthy} produits en stock, ${kpis.low} en stock bas, ${kpis.out} en rupture`} />
         </article>
 
-        <article className="card kpi">
+        {money && <article className="card kpi">
           <h2 className="card__title">Valeur du stock</h2>
           <div className="kpi__body">
             <div>
@@ -93,7 +102,7 @@ export default function Dashboard({ onNewMovement }) {
             </dl>
           </div>
           <CategoryStack categories={categories} />
-        </article>
+        </article>}
 
         <article className={`card kpi ${kpis.expiring_lots ? 'kpi--alert' : ''}`}>
           <h2 className="card__title">Péremptions à 90 jours</h2>
@@ -102,7 +111,7 @@ export default function Dashboard({ onNewMovement }) {
               <div className="kpi__value">
                 {n(kpis.expiring_lots)} <small>lots</small>
               </div>
-              <p className="kpi__caption">{dt(kpis.at_risk_value)} de marchandise à écouler</p>
+              <p className="kpi__caption">{money ? `${dt(kpis.at_risk_value)} de marchandise à écouler` : 'à écouler en priorité'}</p>
             </div>
             <dl className="kpi__legend">
               <div>
@@ -116,7 +125,7 @@ export default function Dashboard({ onNewMovement }) {
         </article>
       </section>
 
-      <section className="grid grid--charts">
+      <section className={`grid ${money ? 'grid--charts' : ''}`}>
         <article className="card">
           <header className="card__head">
             <h2 className="card__title">Flux de stock</h2>
@@ -140,16 +149,16 @@ export default function Dashboard({ onNewMovement }) {
           </div>
         </article>
 
-        <article className="card">
+        {money && <article className="card">
           <header className="card__head">
             <h2 className="card__title">Chiffre d'affaires</h2>
             <span className="muted small">par mois, ventes enregistrées</span>
           </header>
           <RevenueLine data={monthly} />
-        </article>
+        </article>}
       </section>
 
-      <section className="insight">
+      {money && <section className="insight">
         <span className="insight__icon">{up ? <TrendingUp size={22} /> : <TrendingDown size={22} />}</span>
         <div className="insight__main">
           <small>30 derniers jours</small>
@@ -169,7 +178,7 @@ export default function Dashboard({ onNewMovement }) {
             <i key={p.id} style={{ height: `${30 + (p.units / (top_products[0]?.units || 1)) * 70}%`, '--d': i }} />
           ))}
         </div>
-      </section>
+      </section>}
 
       <section className="grid grid--bottom">
         <article className="card">
@@ -232,14 +241,16 @@ export default function Dashboard({ onNewMovement }) {
                     <span className="reorder__qty num">
                       {r.quantity} <i>→</i> <b>{r.quantity + r.suggested}</b>
                     </span>
-                    <span className="reorder__cost num">{dt(r.cost)}</span>
+                    {money && <span className="reorder__cost num">{dt(r.cost)}</span>}
                   </li>
                 ))}
               </ul>
-              <footer className="reorder__total">
-                <span>Total estimé</span>
-                <strong className="num">{dt(reorder.reduce((s, r) => s + r.cost, 0))}</strong>
-              </footer>
+              {money && (
+                <footer className="reorder__total">
+                  <span>Total estimé</span>
+                  <strong className="num">{dt(reorder.reduce((s, r) => s + r.cost, 0))}</strong>
+                </footer>
+              )}
             </>
           )}
         </article>

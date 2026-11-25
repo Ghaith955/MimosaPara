@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Minus, Plus, ReceiptText, Search, Trash2 } from 'lucide-react'
+import { Minus, Plus, ReceiptText, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { n, price, dateTime } from '../lib/format'
-import { Badge, Brand, Empty, ErrorState, Field, Loader, useFetch, useToast } from '../components/ui'
+import { Badge, Empty, ErrorState, Field, Loader, useFetch, useToast } from '../components/ui'
+import { ClientEditor } from './Clients'
+import ProductPicker from '../components/ProductPicker'
+import { sellable } from '../lib/stock'
 
 export default function Invoices() {
   const [q, setQ] = useState('')
@@ -62,7 +65,13 @@ export default function Invoices() {
                   <tr key={inv.id} className="row-link" onClick={() => navigate(`/factures/${inv.id}`)}>
                     <td><Link to={`/factures/${inv.id}`} className="invnum num" onClick={(e) => e.stopPropagation()}>{inv.number}</Link></td>
                     <td className="muted">{dateTime(inv.created_at)}</td>
-                    <td>{inv.customer_name || <span className="muted">Client comptoir</span>}</td>
+                    <td>
+                      {inv.client ? (
+                        <span className="cellstack"><span>{inv.client.full_name}</span><small className="muted num">{inv.client.number}</small></span>
+                      ) : (
+                        <span className="muted">Client comptoir</span>
+                      )}
+                    </td>
                     <td className="right num">{n(inv.items)}</td>
                     <td className="right num"><strong>{price(inv.total)}</strong></td>
                     <td>{inv.cancelled_at ? <Badge tone="danger">Annulée</Badge> : <Badge tone="ok">Émise</Badge>}</td>
@@ -78,27 +87,16 @@ export default function Invoices() {
 }
 
 // Stock vendable : les lots périmés ne se vendent pas (même règle que le serveur).
-const sellable = (p) => p.lots.filter((l) => l.quantity > 0 && l.days_left >= 0).reduce((s, l) => s + l.quantity, 0)
 
 export function NewInvoice() {
   const toast = useToast()
   const navigate = useNavigate()
   const { data: products, loading, error, reload } = useFetch(() => api.products(), [])
   const [lines, setLines] = useState([]) // { product, qty, price }
-  const [search, setSearch] = useState('')
-  const [customer, setCustomer] = useState('')
+  const [client, setClient] = useState(null)
   const [note, setNote] = useState('')
   const [badLine, setBadLine] = useState(null)
   const [saving, setSaving] = useState(false)
-
-  const active = useMemo(() => (products || []).filter((p) => p.is_active), [products])
-  const matches = useMemo(() => {
-    const s = search.trim().toLowerCase()
-    if (!s) return []
-    return active
-      .filter((p) => `${p.name} ${p.brand} ${p.barcode}`.toLowerCase().includes(s))
-      .slice(0, 6)
-  }, [active, search])
 
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0)
 
@@ -109,16 +107,6 @@ export function NewInvoice() {
       if (i >= 0) return ls.map((l, k) => (k === i ? { ...l, qty: Number(l.qty) + 1 } : l))
       return [...ls, { product: p, qty: 1, price: p.sale_price }]
     })
-    setSearch('')
-  }
-
-  // Entrée : un code-barres exact (douchette) ou un seul résultat ajoute directement.
-  function onSearchKey(e) {
-    if (e.key !== 'Enter') return
-    e.preventDefault()
-    const exact = active.find((p) => p.barcode === search.trim())
-    if (exact) add(exact)
-    else if (matches.length === 1) add(matches[0])
   }
 
   const update = (i, patch) => {
@@ -131,7 +119,7 @@ export function NewInvoice() {
     setSaving(true)
     try {
       const inv = await api.createInvoice({
-        customer_name: customer.trim(),
+        client: client?.id ?? null,
         note: note.trim(),
         lines: lines.map((l) => ({ product: l.product.id, quantity: Number(l.qty), unit_price: l.price })),
       })
@@ -161,41 +149,7 @@ export function NewInvoice() {
 
       <div className="invoice-editor">
         <article className="card card--flush">
-          <div className="picker">
-            <label className="search">
-              <Search size={16} />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={onSearchKey}
-                placeholder="Ajouter un produit : nom, marque ou code-barres…"
-                aria-label="Ajouter un produit"
-                autoComplete="off"
-                spellCheck={false}
-                autoFocus
-              />
-            </label>
-            {matches.length > 0 && (
-              <ul className="picker__results" role="listbox" aria-label="Produits trouvés">
-                {matches.map((p) => {
-                  const left = sellable(p)
-                  return (
-                    <li key={p.id}>
-                      <button type="button" onClick={() => add(p)} disabled={left === 0}>
-                        <Brand brand={p.brand} color={p.category_color} image={p.image} />
-                        <span className="picker__name">
-                          <strong>{p.name}</strong>
-                          <small>{p.brand} · {p.barcode}</small>
-                        </span>
-                        <span className="picker__stock num">{left === 0 ? 'Rupture' : `${n(left)} en stock`}</span>
-                        <strong className="num">{price(p.sale_price)}</strong>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
+          <ProductPicker products={products} onPick={add} needsStock />
 
           {lines.length === 0 ? (
             <Empty icon={ReceiptText} title="Aucun produit sur la facture">
@@ -274,9 +228,7 @@ export function NewInvoice() {
         </article>
 
         <aside className="card invoice-summary">
-          <Field label="Client" hint="Facultatif : laissez vide pour un client de comptoir">
-            <input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Ex. Mme Ben Salah…" autoComplete="off" maxLength={120} />
-          </Field>
+          <ClientPicker value={client} onChange={setClient} />
           <Field label="Note" hint="Facultatif, imprimée sur la facture">
             <input value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" maxLength={200} />
           </Field>
@@ -289,6 +241,60 @@ export function NewInvoice() {
           </button>
         </aside>
       </div>
+    </div>
+  )
+}
+
+/** Choix du client : recherche dans les fiches, création sur place, ou client de comptoir (aucun). */
+function ClientPicker({ value, onChange }) {
+  const [q, setQ] = useState('')
+  const [creating, setCreating] = useState(false)
+  const { data: found } = useFetch(() => (q.trim() ? api.clients({ q: q.trim(), limit: 6 }) : Promise.resolve([])), [q])
+
+  if (value) {
+    return (
+      <div className="field">
+        <span className="field__label">Client</span>
+        <div className="clientchip">
+          <span className="clientchip__text">
+            <strong>{value.full_name}</strong>
+            <small className="num">{value.number}{value.matricule_fiscal ? ` · MF ${value.matricule_fiscal}` : ''}</small>
+          </span>
+          <button type="button" className="iconbtn" onClick={() => onChange(null)} aria-label="Retirer le client (client de comptoir)" title="Retirer">
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="clientpick">
+      <Field label="Client" hint="Vide : client de comptoir">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom ou n° client…" autoComplete="off" spellCheck={false} />
+      </Field>
+      {found?.length > 0 && (
+        <ul className="clientpick__results" aria-label="Clients trouvés">
+          {found.map((c) => (
+            <li key={c.id}>
+              <button type="button" onClick={() => { onChange(c); setQ('') }}>
+                <strong>{c.full_name}</strong>
+                <small className="num">{c.number}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="textlink clientpick__new" onClick={() => setCreating(true)}>
+        <UserPlus size={15} /> Nouveau client
+      </button>
+      {creating && (
+        <ClientEditor
+          client={{ first_name: q.trim().split(' ')[0] || '', last_name: q.trim().split(' ').slice(1).join(' ') }}
+          onClose={() => setCreating(false)}
+          onSaved={(c) => { onChange(c); setCreating(false); setQ('') }}
+        />
+      )}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { CalendarCheck } from 'lucide-react'
 import { api } from '../lib/api'
 import { n, date } from '../lib/format'
 import { Empty, ErrorState, Loader, useFetch } from '../components/ui'
+import { useUser } from '../lib/user'
 
 const BUCKETS = [
   { key: 'expired', title: 'Périmés', note: 'À retirer du rayon et sortir du stock', test: (d) => d < 0, tone: 'danger' },
@@ -11,6 +12,7 @@ const BUCKETS = [
 ]
 
 export default function Expiry({ onNewMovement, refreshKey }) {
+  const { isAdmin } = useUser()
   const { data, loading, error, reload } = useFetch(() => api.lots({ within: 180 }), [refreshKey])
   if (loading && !data) return <Loader />
   if (error) return <ErrorState error={error} onRetry={reload} />
@@ -54,10 +56,10 @@ export default function Expiry({ onNewMovement, refreshKey }) {
                       <small>{l.product_brand} · lot {l.lot_number}</small>
                       <small>Expire le {date(l.expiry_date)} · {n(l.quantity)} u.</small>
                     </div>
-                    {g.key === 'expired' || g.key === 'm1' ? (
+                    {isAdmin && (g.key === 'expired' || g.key === 'm1') ? (
                       <button
                         className="btn btn--small"
-                        onClick={() => onNewMovement({ type: 'out', reason: 'expired', product: l.product, lot: l.id, quantity: l.quantity })}
+                        onClick={() => onNewMovement({ direction: 'out', reason: 'expired', product: l.product, lot: l.id, quantity: l.quantity })}
                       >
                         Sortir du stock
                       </button>

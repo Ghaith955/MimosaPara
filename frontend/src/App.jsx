@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { api } from './lib/api'
 import Layout from './components/Layout'
-import MovementModal from './components/MovementModal'
+import AdjustmentModal from './components/AdjustmentModal'
 import { Loader, ToastProvider } from './components/ui'
 import Dashboard from './pages/Dashboard'
 import Products from './pages/Products'
@@ -11,6 +11,15 @@ import Expiry from './pages/Expiry'
 import Suppliers from './pages/Suppliers'
 import Invoices, { NewInvoice } from './pages/Invoices'
 import InvoiceView from './pages/InvoiceView'
+import Clients from './pages/Clients'
+import Receipts, { ReceiptPage } from './pages/Receipts'
+import Loans, { LoanView, NewLoan } from './pages/Loans'
+import Partners from './pages/Partners'
+import Settings from './pages/Settings'
+import Users from './pages/Users'
+import Audit from './pages/Audit'
+import { RequireAdmin } from './components/auth'
+import { UserContext } from './lib/user'
 import Login from './pages/Login'
 
 export default function App() {
@@ -41,6 +50,7 @@ export default function App() {
 
   return (
     <ToastProvider>
+      <UserContext.Provider value={user}>
       {!user ? (
         <Login onLogin={setUser} />
       ) : (
@@ -55,13 +65,25 @@ export default function App() {
               <Route path="factures" element={<Invoices />} />
               <Route path="factures/nouvelle" element={<NewInvoice />} />
               <Route path="factures/:id" element={<InvoiceView />} />
+              <Route path="clients" element={<Clients />} />
+              <Route path="receptions" element={<Receipts />} />
+              <Route path="receptions/nouveau" element={<ReceiptPage />} />
+              <Route path="receptions/:id" element={<ReceiptPage />} />
+              <Route path="prets" element={<Loans />} />
+              <Route path="prets/nouveau" element={<NewLoan />} />
+              <Route path="prets/:id" element={<LoanView />} />
+              <Route path="partenaires" element={<Partners />} />
+              <Route path="parametres" element={<RequireAdmin><Settings /></RequireAdmin>} />
+              <Route path="utilisateurs" element={<RequireAdmin><Users /></RequireAdmin>} />
+              <Route path="journal" element={<RequireAdmin><Audit /></RequireAdmin>} />
             </Route>
           </Routes>
         </BrowserRouter>
       )}
       {user && movement && (
-        <MovementModal initial={movement} onClose={() => setMovement(null)} onSaved={() => setRefreshKey((k) => k + 1)} />
+        <AdjustmentModal initial={movement} onClose={() => setMovement(null)} onSaved={() => setRefreshKey((k) => k + 1)} />
       )}
+      </UserContext.Provider>
     </ToastProvider>
   )
 }

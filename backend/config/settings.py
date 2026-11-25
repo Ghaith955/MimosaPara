@@ -148,14 +148,6 @@ FRONTEND_DIST = Path(os.environ.get("FRONTEND_DIST", PROJECT_DIR / "frontend" / 
 if FRONTEND_DIST.exists():
     WHITENOISE_ROOT = FRONTEND_DIST
 
-# En-tête des factures : à remplir avec les coordonnées réelles de la parapharmacie.
-SHOP = {
-    "name": os.environ.get("SHOP_NAME", "Parapharmacie"),
-    "address": os.environ.get("SHOP_ADDRESS", ""),
-    "phone": os.environ.get("SHOP_PHONE", ""),
-    "tax_id": os.environ.get("SHOP_TAX_ID", ""),  # matricule fiscal
-}
-
 # Sauvegardes (python manage.py backup)
 BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", BASE_DIR / "backups"))
 BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", 14))
