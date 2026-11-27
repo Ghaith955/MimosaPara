@@ -17,6 +17,8 @@ class CompanySettings(models.Model):
     phone = models.CharField(max_length=30, blank=True)
     matricule_fiscal = models.CharField(max_length=13, blank=True)  # normalisé : 0000120HPM000
     loan_alert_days = models.PositiveIntegerField(default=15)
+    # Factures : sans TVA, seuls les prix et le total TTC apparaissent (ni HT, ni TVA, ni dans le QR code).
+    show_tva = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -117,11 +119,12 @@ class Product(models.Model):
 
 
 class PriceHistory(models.Model):
-    """Chaque changement de prix d'achat ou de vente : ancien prix, nouveau prix, qui, quand."""
+    """Chaque changement de prix d'achat, de prix de vente ou de taux de TVA : ancien, nouveau, qui, quand."""
 
     PURCHASE = "purchase_price"
     SALE = "sale_price"
-    FIELDS = [(PURCHASE, "Prix d'achat"), (SALE, "Prix de vente")]
+    TVA = "tva_rate"
+    FIELDS = [(PURCHASE, "Prix d'achat"), (SALE, "Prix de vente"), (TVA, "Taux de TVA")]
 
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="price_history")
     field = models.CharField(max_length=20, choices=FIELDS)
@@ -417,6 +420,7 @@ class AuditLog(models.Model):
     SETTINGS_CHANGED = "settings_changed"
     INVOICE_CANCELLED = "invoice_cancelled"
     PRODUCT_ARCHIVED = "product_archived"
+    CATEGORY_CHANGED = "category_changed"
     ACTIONS = [
         (PRICE_CHANGE, "Changement de prix"),
         (RECEIPT_VALIDATED, "Réception validée"),
@@ -428,6 +432,7 @@ class AuditLog(models.Model):
         (SETTINGS_CHANGED, "Paramètres modifiés"),
         (INVOICE_CANCELLED, "Facture annulée"),
         (PRODUCT_ARCHIVED, "Produit archivé"),
+        (CATEGORY_CHANGED, "Catégorie ajoutée ou modifiée"),
     ]
 
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -443,3 +448,18 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.created_at:%d/%m/%Y %H:%M} · {self.get_action_display()} · {self.label}"
+
+
+class UserProfile(models.Model):
+    """Réglages d'un compte. `must_change_password` : le mot de passe a été donné par quelqu'un d'autre
+    (compte créé ou réinitialisé par l'admin, compte admin de départ) et doit être changé à la connexion."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    must_change_password = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Profil de {self.user}"
+
+    @classmethod
+    def of(cls, user):
+        return cls.objects.get_or_create(user=user)[0]

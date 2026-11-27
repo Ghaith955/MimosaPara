@@ -75,6 +75,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "stock.middleware.PasswordChangeRequired",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -109,6 +110,11 @@ DATABASES = {
         conn_health_checks=True,
     )
 }
+# Version portable : le lanceur donne le chemin du fichier SQLite (n'importe quel lecteur, espaces permis).
+if os.environ.get("DJANGO_SQLITE_PATH"):
+    DATABASES["default"] = {"ENGINE": "django.db.backends.sqlite3", "NAME": os.environ["DJANGO_SQLITE_PATH"]}
+if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 20
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

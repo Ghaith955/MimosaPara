@@ -19,7 +19,7 @@ from rest_framework.test import APIClient
 
 from .models import (
     AuditLog, Category, Client, CompanySettings, Invoice, Loan, Lot, PartnerParapharmacy, PriceHistory, Product, Receipt,
-    StockMovement, Supplier,
+    StockMovement, Supplier, UserProfile,
 )
 
 PASSWORD = "Test-password-123"
@@ -660,6 +660,7 @@ class InvoiceDocumentTests(LoggedIn):
         super().setUp()
         settings_obj = CompanySettings.load()
         settings_obj.matricule_fiscal = "0000120HPM000"
+        settings_obj.show_tva = True
         settings_obj.save()
         self.p = make_product(name="Sérum", sale_price=Decimal("59.500"), tva_rate=Decimal("19"))
         add_lot(self.p, "S1", 10, 200)
@@ -681,6 +682,19 @@ class InvoiceDocumentTests(LoggedIn):
                                    "client": self.client_obj.number, "name": "Amel Ben Salah",
                                    "ht": "100.000", "tva": "19.000", "ttc": "119.000", "mf": "0000120HPM000"})
         self.assertTrue(d["qr"]["image"].startswith("data:image/png;base64,"))
+
+    def test_any_tva_rate_gives_exact_totals(self):
+        other = make_product(name="Lait", sale_price=Decimal("10.550"), tva_rate=Decimal("5.5"))
+        add_lot(other, "L1", 10, 200)
+        r = self.api.post("/api/invoices/", {"lines": [{"product": self.p.id, "quantity": 1},
+                                                        {"product": other.id, "quantity": 1}]}, format="json")
+        d = self.api.get(f"/api/invoices/{r.data['id']}/").data
+        rates = {row["rate"]: row for row in d["totals"]["rates"]}
+        self.assertEqual(set(rates), {"5.50", "19.00"})
+        self.assertEqual(rates["5.50"]["ht"], "10.000")
+        self.assertEqual(rates["5.50"]["tva"], "0.550")
+        self.assertEqual(d["totals"]["ttc"], "70.050")
+        self.assertEqual(Decimal(d["totals"]["ht"]) + Decimal(d["totals"]["tva"]), Decimal("70.050"))
 
     def test_line_keeps_tva_rate_of_the_day(self):
         r = self.api.post("/api/invoices/", {"lines": [{"product": self.p.id, "quantity": 1}]}, format="json")
@@ -724,7 +738,7 @@ class RoleTests(TestCase):
             ("patch", "/api/settings/", {"name": "Autre"}),
             ("delete", f"/api/products/{self.p.id}/", None),
             ("post", f"/api/invoices/{inv['id']}/cancel/", None),
-            ("post", "/api/categories/", {"name": "Nouvelle", "color": "#000000"}),
+            ("delete", f"/api/categories/{self.p.category_id}/", None),
             ("post", "/api/suppliers/", {"name": "Fournisseur"}),
         ]
         for method, url, body in cases:
@@ -749,11 +763,21 @@ class RoleTests(TestCase):
         self.v.patch(f"/api/products/{self.p.id}/", {"sale_price": "16.500"}, format="json")
         self.assertEqual(PriceHistory.objects.filter(product=self.p).count(), 2)
 
-    def test_vendeuse_cannot_change_tva(self):
-        self.assertEqual(self.v.patch(f"/api/products/{self.p.id}/", {"tva_rate": "7.00"}, format="json").status_code, 403)
-        ok = self.v.patch(f"/api/products/{self.p.id}/", {"tva_rate": "19.00", "name": "Même TVA"}, format="json")
-        self.assertEqual(ok.status_code, 200)
-        self.assertEqual(self.a.patch(f"/api/products/{self.p.id}/", {"tva_rate": "7.00"}, format="json").status_code, 200)
+    def test_vendeuse_and_admin_set_any_tva_rate(self):
+        r = self.v.patch(f"/api/products/{self.p.id}/", {"tva_rate": "5.5"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["tva_rate"], "5.50")
+        self.assertEqual(self.a.patch(f"/api/products/{self.p.id}/", {"tva_rate": "18.75"}, format="json").status_code, 200)
+        rows = list(PriceHistory.objects.filter(product=self.p, field=PriceHistory.TVA).order_by("id"))
+        self.assertEqual([(h.old_price, h.new_price, h.user) for h in rows],
+                         [(Decimal("19"), Decimal("5.5"), self.vendeuse), (Decimal("5.5"), Decimal("18.75"), self.admin)])
+        for bad, word in (("-1", "négatif"), ("101", "100 %"), ("5.555", "virgule"), ("abc", "invalide")):
+            r = self.v.patch(f"/api/products/{self.p.id}/", {"tva_rate": bad}, format="json")
+            self.assertEqual(r.status_code, 400, bad)
+            self.assertIn(word, str(r.data["tva_rate"]))
+
+    def test_vendeuse_cannot_archive(self):
+        self.assertEqual(self.v.patch(f"/api/products/{self.p.id}/", {"is_active": False}, format="json").status_code, 403)
 
     def test_prices_cannot_be_negative(self):
         r = self.v.patch(f"/api/products/{self.p.id}/", {"sale_price": "-1"}, format="json")
@@ -886,3 +910,118 @@ class SeedTests(TestCase):
         # Deuxième passage : rien n'est dupliqué, les comptes ne sont pas touchés
         call_command("seed", stdout=io.StringIO())
         self.assertEqual((Product.objects.count(), StockMovement.objects.count(), User.objects.count()), (5, 5, 2))
+
+
+class InvoiceWithoutTvaTests(LoggedIn):
+    def test_qr_has_only_ttc_when_tva_is_off(self):
+        self.assertFalse(CompanySettings.load().show_tva)  # réglage par défaut : sans TVA
+        p = make_product(sale_price=Decimal("20"))
+        add_lot(p, "L", 5, 200)
+        r = self.api.post("/api/invoices/", {"lines": [{"product": p.id, "quantity": 2}]}, format="json")
+        d = self.api.get(f"/api/invoices/{r.data['id']}/").data
+        self.assertFalse(d["company"]["show_tva"])
+        payload = json_loads(d["qr"]["payload"])
+        self.assertEqual(payload["ttc"], "40.000")
+        self.assertNotIn("ht", payload)
+        self.assertNotIn("tva", payload)
+        r = self.api.patch("/api/settings/", {"show_tva": True}, format="json")
+        self.assertTrue(r.data["show_tva"])
+        self.assertIn("tva", json_loads(self.api.get(f"/api/invoices/{d['id']}/").data["qr"]["payload"]))
+
+
+class PasswordChangeTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        User = get_user_model()
+        self.admin = User.objects.create_superuser("admin1", "", PASSWORD)
+        self.a = APIClient()
+        self.a.force_authenticate(self.admin)
+
+    def test_user_changes_own_password(self):
+        c = APIClient()
+        c.force_authenticate(self.admin)
+        bad = c.post("/api/auth/password/", {"old_password": "faux", "new_password": "Nouveau-mot-2026"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("old_password", bad.data)
+        weak = c.post("/api/auth/password/", {"old_password": PASSWORD, "new_password": "123"}, format="json")
+        self.assertIn("new_password", weak.data)
+        ok = c.post("/api/auth/password/", {"old_password": PASSWORD, "new_password": "Nouveau-mot-2026"}, format="json")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password("Nouveau-mot-2026"))
+        self.assertEqual(AuditLog.objects.filter(action="user_changed").latest("id").changes["password"], "changé par l'utilisateur")
+
+    def test_accounts_set_by_admin_must_change_password(self):
+        r = self.a.post("/api/users/", {"username": "rim", "role": "vendeuse", "password": "Caisse-du-matin-7"}, format="json")
+        rim = get_user_model().objects.get(pk=r.data["id"])
+        v = APIClient()
+        v.force_authenticate(rim)
+        self.assertTrue(v.get("/api/auth/me/").data["must_change_password"])
+        v.post("/api/auth/password/", {"old_password": "Caisse-du-matin-7", "new_password": "Mon-propre-mot-9"}, format="json")
+        self.assertFalse(v.get("/api/auth/me/").data["must_change_password"])
+        # Réinitialisation par l'admin : de nouveau à changer
+        self.a.patch(f"/api/users/{rim.id}/", {"password": "Remis-par-admin-3"}, format="json")
+        self.assertTrue(UserProfile.of(rim).must_change_password)
+
+    def test_first_launch_creates_admin_with_forced_change(self):
+        get_user_model().objects.all().delete()
+        call_command("premier_demarrage", stdout=io.StringIO())
+        admin = get_user_model().objects.get(username="admin")
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.check_password("Mimosa-2026"))
+        self.assertTrue(UserProfile.of(admin).must_change_password)
+        self.assertEqual(Category.objects.count(), 7)
+        call_command("premier_demarrage", stdout=io.StringIO())  # relancé : rien en double
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+    def test_api_blocked_until_password_changed(self):
+        user = get_user_model().objects.create_user("rim", password="Donne-par-admin-1")
+        UserProfile.objects.create(user=user, must_change_password=True)
+        self.assertTrue(self.client.login(username="rim", password="Donne-par-admin-1"))
+        self.assertEqual(self.client.get("/api/products/").status_code, 403)
+        self.assertTrue(self.client.get("/api/auth/me/").json()["must_change_password"])
+        token = self.client.cookies["csrftoken"].value if "csrftoken" in self.client.cookies else ""
+        r = self.client.post("/api/auth/password/", {"old_password": "Donne-par-admin-1", "new_password": "Mon-propre-mot-9"},
+                             content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.client.get("/api/products/").status_code, 200)
+
+
+class CategoryTests(TestCase):
+    """Admin et vendeuse ajoutent et renomment des catégories ; seule l'admin supprime une catégorie vide."""
+
+    setUp = RoleTests.setUp
+
+    def test_both_roles_add_categories(self):
+        r = self.v.post("/api/categories/", {"name": "  Maquillage   minéral "}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["name"], "Maquillage minéral")
+        self.assertRegex(r.data["color"], r"^#[0-9A-F]{6}$")
+        self.assertEqual(self.a.post("/api/categories/", {"name": "Parfums"}, format="json").status_code, 201)
+        log = AuditLog.objects.filter(action=AuditLog.CATEGORY_CHANGED).order_by("id")
+        self.assertEqual([(e.user, e.changes["name"][1]) for e in log],
+                         [(self.vendeuse, "Maquillage minéral"), (self.admin, "Parfums")])
+
+    def test_duplicates_and_blank_names_are_refused(self):
+        self.v.post("/api/categories/", {"name": "Parfums"}, format="json")
+        r = self.v.post("/api/categories/", {"name": "parfums"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("existe déjà", str(r.data["name"]))
+        self.assertEqual(self.v.post("/api/categories/", {"name": "   "}, format="json").status_code, 400)
+
+    def test_vendeuse_renames_but_only_admin_deletes_empty_category(self):
+        cat = self.v.post("/api/categories/", {"name": "Parfum"}, format="json").data
+        r = self.v.patch(f"/api/categories/{cat['id']}/", {"name": "Parfums"}, format="json")
+        self.assertEqual(r.data["name"], "Parfums")
+        self.assertEqual(self.v.delete(f"/api/categories/{cat['id']}/").status_code, 403)
+        used = self.p.category
+        r = self.a.delete(f"/api/categories/{used.id}/")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("contient 1 produit", r.data["detail"])
+        self.assertEqual(self.a.delete(f"/api/categories/{cat['id']}/").status_code, 204)
+
+    def test_new_category_is_usable_for_a_product(self):
+        cat = self.v.post("/api/categories/", {"name": "Parfums"}, format="json").data
+        r = self.v.patch(f"/api/products/{self.p.id}/", {"category": cat["id"]}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["category_name"], "Parfums")

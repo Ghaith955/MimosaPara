@@ -10,7 +10,7 @@ from rest_framework import mixins, serializers, viewsets
 from rest_framework.permissions import IsAuthenticated
 
 from .audit import diff, record
-from .models import AuditLog
+from .models import AuditLog, UserProfile
 from .permissions import ADMIN, ROLES, VENDEUSE, IsAdmin
 
 User = get_user_model()
@@ -85,6 +85,7 @@ class UserSerializer(serializers.ModelSerializer):
         self._apply_role(user, role)
         user.set_password(password)
         user.save()
+        UserProfile.objects.update_or_create(user=user, defaults={"must_change_password": True})
         record(self.context["request"].user, AuditLog.USER_CREATED, user,
                {"role": [None, role], "is_active": [None, user.is_active]}, label=user.username)
         return user
@@ -104,6 +105,9 @@ class UserSerializer(serializers.ModelSerializer):
         changes = diff(before, self._snapshot(user), ["role", "is_active", "first_name", "last_name"])
         if password:
             changes["password"] = "réinitialisé"
+            # Mot de passe choisi par l'admin pour quelqu'un d'autre : à changer à la prochaine connexion
+            if user != request.user:
+                UserProfile.objects.update_or_create(user=user, defaults={"must_change_password": True})
         if changes:
             record(request.user, AuditLog.USER_CHANGED, user, changes, label=user.username)
         if password and user == request.user:

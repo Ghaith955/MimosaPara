@@ -1,0 +1,20 @@
+// Après redémarrage : les données saisies par test_parcours.cjs sont toujours là.
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core')
+const BASE = process.argv[2] || 'http://localhost:8000'
+;(async () => {
+  const b = await chromium.launch({ channel: 'msedge' }); const p = await b.newPage()
+  await p.goto(BASE + '/')
+  await p.locator('label.field:has-text("Identifiant") input').fill('admin')
+  await p.locator('.pwd input').fill(process.argv[3])
+  await p.getByRole('button', { name: 'Se connecter' }).click()
+  await p.waitForSelector('h1:has-text("Tableau de bord")')
+  await p.goto(BASE + '/produits'); await p.waitForLoadState('networkidle')
+  const rows = await p.locator('table tbody tr').count()
+  const imgs = await p.locator('table tbody img').evaluateAll(els => els.filter(i => i.complete && i.naturalWidth > 0).length)
+  await p.goto(BASE + '/factures'); await p.waitForLoadState('networkidle')
+  const inv = await p.locator('text=F2026-0001').count()
+  await p.goto(BASE + '/prets'); await p.waitForLoadState('networkidle')
+  const loans = await p.locator('table tbody tr').count()
+  console.log(JSON.stringify({ produits: rows, photos_affichees: imgs, facture_F2026_0001: inv > 0, prets: loans }))
+  await b.close(); process.exit(rows === 4 && imgs === 4 && inv > 0 && loans === 2 ? 0 : 1)
+})()

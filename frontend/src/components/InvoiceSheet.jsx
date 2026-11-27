@@ -10,6 +10,7 @@ const qrSize = (qr) => `${((QR_CODE_MM * (qr.modules + 2 * qr.border)) / qr.modu
 export default function InvoiceSheet({ inv, sheetRef }) {
   const { company, client, totals, qr } = inv
   const mixedRates = totals.rates.length > 1
+  const tva = company.show_tva // réglage admin : sans TVA, prix et total TTC seulement
 
   return (
     <article ref={sheetRef} className={`invoice ${inv.cancelled_at ? 'is-cancelled' : ''}`}>
@@ -56,7 +57,7 @@ export default function InvoiceSheet({ inv, sheetRef }) {
                 <th>Désignation</th>
                 <th className="right">Qté</th>
                 <th className="right">P.U. TTC</th>
-                <th className="right">TVA</th>
+                {tva && <th className="right">TVA</th>}
                 <th className="right">Total TTC</th>
               </tr>
             </thead>
@@ -69,7 +70,7 @@ export default function InvoiceSheet({ inv, sheetRef }) {
                   </td>
                   <td className="right num">{n(l.quantity)}</td>
                   <td className="right num">{price(l.unit_price)}</td>
-                  <td className="right num">{rate(l.tva_rate)}</td>
+                  {tva && <td className="right num">{rate(l.tva_rate)}</td>}
                   <td className="right num">{price(l.total)}</td>
                 </tr>
               ))}
@@ -82,13 +83,17 @@ export default function InvoiceSheet({ inv, sheetRef }) {
             </p>
             <dl className="invoice__total">
               <div><dt>Articles</dt><dd className="num">{n(inv.items)}</dd></div>
-              <div><dt>Total HT</dt><dd className="num">{price(totals.ht)}</dd></div>
-              {mixedRates ? (
-                totals.rates.map((r) => (
-                  <div key={r.rate}><dt>TVA {rate(r.rate)}</dt><dd className="num">{price(r.tva)}</dd></div>
-                ))
-              ) : (
-                <div><dt>TVA {totals.rates[0] ? rate(totals.rates[0].rate) : ''}</dt><dd className="num">{price(totals.tva)}</dd></div>
+              {tva && (
+                <>
+                  <div><dt>Total HT</dt><dd className="num">{price(totals.ht)}</dd></div>
+                  {mixedRates ? (
+                    totals.rates.map((r) => (
+                      <div key={r.rate}><dt>TVA {rate(r.rate)}</dt><dd className="num">{price(r.tva)}</dd></div>
+                    ))
+                  ) : (
+                    <div><dt>TVA {totals.rates[0] ? rate(totals.rates[0].rate) : ''}</dt><dd className="num">{price(totals.tva)}</dd></div>
+                  )}
+                </>
               )}
               <div className="is-grand"><dt>Total TTC</dt><dd className="num">{price(totals.ttc)}</dd></div>
             </dl>

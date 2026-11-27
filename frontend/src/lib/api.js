@@ -50,6 +50,7 @@ export const api = {
   me: () => request('/auth/me/'),
   login: (username, password) => request('/auth/login/', { method: 'POST', body: { username, password } }),
   logout: () => request('/auth/logout/', { method: 'POST' }),
+  changePassword: (body) => request('/auth/password/', { method: 'POST', body }),
   dashboard: () => request('/dashboard/'),
   products: (params) => request(`/products/${qs(params)}`),
   product: (id) => request(`/products/${id}/`),
@@ -63,6 +64,8 @@ export const api = {
   removeProductImage: (id) => request(`/products/${id}/image/`, { method: 'DELETE' }),
   deleteProduct: (id) => request(`/products/${id}/`, { method: 'DELETE' }),
   categories: () => request('/categories/'),
+  saveCategory: (c) =>
+    c.id ? request(`/categories/${c.id}/`, { method: 'PATCH', body: c }) : request('/categories/', { method: 'POST', body: c }),
   suppliers: () => request('/suppliers/'),
   saveSupplier: (s) =>
     s.id ? request(`/suppliers/${s.id}/`, { method: 'PATCH', body: s }) : request('/suppliers/', { method: 'POST', body: s }),

@@ -15,6 +15,7 @@ const ACTIONS = [
   ['settings_changed', 'Paramètres modifiés'],
   ['invoice_cancelled', 'Facture annulée'],
   ['product_archived', 'Produit archivé'],
+  ['category_changed', 'Catégorie ajoutée ou modifiée'],
 ]
 
 // Noms lisibles des champs enregistrés dans le journal

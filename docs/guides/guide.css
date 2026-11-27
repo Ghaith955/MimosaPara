@@ -1,0 +1,73 @@
+/* Mise en page commune des guides Mimosa Para (impression A4 via Edge). */
+@page {
+  size: A4;
+  margin: 16mm 15mm 18mm;
+  @bottom-right { content: "Page " counter(page) " / " counter(pages); font: 8.5pt "Segoe UI", sans-serif; color: #4f6359; }
+}
+@page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+
+:root {
+  --pine: #0e3b2c; --officine: #1f7a4d; --soft: #d6eadd; --mint: #e9f2ec;
+  --line: #d3e0d7; --ink: #12261d; --muted: #4f6359;
+  --amber: #7a5205; --amber-soft: #fbefd3; --coral: #a3362b; --coral-soft: #f9e2de;
+}
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); font-size: 11pt; line-height: 1.5; background: #fff; }
+
+/* Page 1 : titre + aide-mémoire */
+.cover { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid var(--pine); padding-bottom: 12px; margin-bottom: 14px; }
+.cover .logo { width: 46px; height: 46px; border-radius: 12px; background: var(--officine); color: #fff; display: grid; place-items: center; font-size: 30px; font-weight: 700; line-height: 1; }
+.cover h1 { margin: 0; font-size: 24pt; color: var(--pine); line-height: 1.15; }
+.cover p { margin: 2px 0 0; color: var(--muted); }
+.memo h2 { margin: 4px 0 12px; font-size: 16pt; color: var(--pine); }
+.memo .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.memo .card { border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; break-inside: avoid; background: #fbfdfb; }
+.memo .card h3 { margin: 0 0 5px; font-size: 13pt; color: var(--officine); }
+.memo .card p, .memo .card ol { margin: 0; font-size: 11.3pt; line-height: 1.5; }
+.memo .card ol { padding-left: 19px; }
+.memo .wide { grid-column: span 2; }
+.memo .warn { background: var(--amber-soft); border-color: #ecd9a6; }
+.memo .warn h3 { color: var(--amber); }
+
+/* Sommaire */
+.toc { break-before: page; }
+.toc h2 { font-size: 17pt; color: var(--pine); margin: 0 0 12px; }
+.toc ol { list-style: none; padding: 0; margin: 0; columns: 1; }
+.toc li { border-bottom: 1px dotted var(--line); padding: 6px 0; display: flex; gap: 10px; }
+.toc a { color: var(--ink); text-decoration: none; flex: 1; }
+.toc .pg { color: var(--muted); min-width: 24px; text-align: right; }
+.toc .num { color: var(--officine); font-weight: 700; width: 26px; }
+
+/* Chapitres */
+section.chap { break-before: page; }
+section.chap.cont { break-before: auto; margin-top: 26px; }
+h2.chap-title { font-size: 17pt; color: var(--pine); margin: 0 0 4px; padding-bottom: 6px; border-bottom: 2px solid var(--soft); }
+h2.chap-title .n { color: var(--officine); margin-right: 6px; }
+.lead { color: var(--muted); margin: 6px 0 12px; }
+h3 { font-size: 12.5pt; color: var(--pine); margin: 16px 0 6px; break-after: avoid; }
+ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 6px 0 10px; }
+ol.steps > li { counter-increment: s; position: relative; padding: 3px 0 3px 34px; margin-bottom: 3px; break-inside: avoid; }
+ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 2px; width: 23px; height: 23px; border-radius: 50%; background: var(--officine); color: #fff; font-weight: 700; font-size: 10pt; display: grid; place-items: center; }
+b.ui { color: var(--pine); background: var(--mint); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; font-weight: 600; white-space: nowrap; }
+figure { margin: 8px 0 14px; break-inside: avoid; }
+figure img { width: 100%; border: 1px solid var(--line); border-radius: 8px; display: block; }
+figure.half img { width: 72%; margin: 0 auto; }
+figcaption { font-size: 9.3pt; color: var(--muted); margin-top: 4px; text-align: center; }
+.tip, .warn, .no { border-radius: 9px; padding: 8px 12px; margin: 8px 0 12px; break-inside: avoid; font-size: 10.3pt; }
+.tip { background: var(--mint); border-left: 4px solid var(--officine); }
+.warn { background: var(--amber-soft); border-left: 4px solid #c9921b; }
+.no { background: var(--coral-soft); border-left: 4px solid var(--coral); }
+.tip b:first-child, .warn b:first-child, .no b:first-child { display: block; }
+table.simple { width: 100%; border-collapse: collapse; font-size: 10.2pt; margin: 6px 0 12px; }
+table.simple th { background: var(--pine); color: #fff; text-align: left; padding: 6px 9px; font-weight: 600; }
+table.simple td { border-bottom: 1px solid var(--line); padding: 6px 9px; vertical-align: top; }
+table.simple tr { break-inside: avoid; }
+.folder { font-family: Consolas, monospace; font-size: 10pt; background: #f6faf7; border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px; white-space: pre; line-height: 1.55; }
+.small { font-size: 9.5pt; color: var(--muted); }
+footer.end { margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9pt; }
+
+@media screen {
+  body { max-width: 210mm; margin: 0 auto; padding: 16mm 15mm; background: #fff; }
+  html { background: #e8efe9; }
+}

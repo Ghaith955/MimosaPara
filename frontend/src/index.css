@@ -1275,3 +1275,22 @@ button, a, input, select, label { touch-action: manipulation; }
   .invoice__frame, .invoice__frame > *, .invoice__frame > * > tr, .invoice__frame > * > tr > td { display: block; }
   .invoice__gap { display: none; }
 }
+
+/* Case à cocher avec explication (paramètres) */
+.checkline { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.checkline input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.checkline span { display: flex; flex-direction: column; gap: 2px; }
+.checkline small { font-size: 13px; }
+
+/* Changement de mot de passe (obligatoire à la première connexion) */
+.login--single { grid-template-columns: 1fr; }
+.login--single .login__form { width: min(420px, 100%); }
+.login--single h1 { display: flex; align-items: center; gap: 10px; }
+.login__mobilelogo--always { display: block; }
+.form--single { grid-template-columns: 1fr; }
+
+/* Fiche produit : ajout d'une catégorie sans quitter la fiche */
+.newcat { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.newcat input { flex: 1 1 180px; min-width: 0; }
+.newcat__error { flex-basis: 100%; }
+.newcat__open { border: 0; background: none; padding: 0; font-size: 13px; cursor: pointer; margin-top: 6px; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }

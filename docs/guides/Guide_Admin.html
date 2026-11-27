@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Guide de l'administrateur · Mimosa Para</title>
+<link rel="stylesheet" href="guide.css">
+<style>@page { @bottom-left { content: "Mimosa Para · Guide de l'administrateur"; font: 8.5pt "Segoe UI", sans-serif; color: #4f6359; } }</style>
+</head>
+<body>
+
+<!-- ================= PAGE 1 : AIDE-MÉMOIRE ================= -->
+<header class="cover">
+  <div class="logo">+</div>
+  <div>
+    <h1>Guide de l'administrateur</h1>
+    <p>Mimosa Para · démarrage, comptes, réglages, contrôles et sauvegardes</p>
+  </div>
+</header>
+
+<div class="memo">
+  <h2>Aide-mémoire</h2>
+  <div class="grid">
+    <div class="card"><h3>Démarrer</h3>
+      <p>Double-clic sur <b>Mimosa Para</b> sur le Bureau (ou <b>Lancer l'application</b> dans le dossier). Ne fermez pas la petite fenêtre noire « Mimosa Para ».</p></div>
+    <div class="card"><h3>Arrêter</h3>
+      <p>Double-clic sur <b>Arrêter l'application</b> (ou fermez la fenêtre noire). Toujours avant d'éteindre le PC.</p></div>
+    <div class="card"><h3>Sauvegarder</h3>
+      <p>Automatique chaque jour. À la main : <b>Sauvegarder</b>. Copiez le dossier <b>sauvegardes</b> sur une clé chaque semaine.</p></div>
+    <div class="card"><h3>Restaurer</h3>
+      <p><b>Restaurer une sauvegarde</b> &gt; numéro &gt; tapez <b>OUI</b> &gt; relancez l'application.</p></div>
+    <div class="card"><h3>Nouveau compte vendeuse</h3>
+      <p><b>Utilisateurs</b> &gt; <b>Nouvel utilisateur</b>. Elle choisit son mot de passe à sa première connexion.</p></div>
+    <div class="card"><h3>Mot de passe oublié (vendeuse)</h3>
+      <p><b>Utilisateurs</b> &gt; <b>Modifier</b> &gt; Nouveau mot de passe. Elle devra le changer.</p></div>
+    <div class="card"><h3>Casse, perte, inventaire</h3>
+      <p><b>Mouvements</b> &gt; <b>Ajuster le stock</b>, avec un motif.</p></div>
+    <div class="card"><h3>Facture erronée</h3>
+      <p>Ouvrez la facture &gt; <b>Annuler la facture</b>. Les produits reviennent en stock.</p></div>
+    <div class="card"><h3>Qui a fait quoi ?</h3>
+      <p><b>Journal d'audit</b> (prix, comptes, réceptions, prêts, annulations) et <b>Mouvements</b> (stock).</p></div>
+    <div class="card"><h3>Chiffres et export</h3>
+      <p><b>Tableau de bord</b> (valeur du stock, chiffre d'affaires) · <b>Mouvements</b> &gt; <b>Exporter en CSV</b>.</p></div>
+    <div class="card wide"><h3>Mise à jour reçue (.zip)</h3>
+      <p>Glissez le fichier sur <b>Mettre à jour</b>, tapez <b>OUI</b>. Les données ne sont pas touchées (chapitre 12).</p></div>
+    <div class="card wide warn"><h3>Vos données sont dans le dossier « donnees »</h3>
+      <p>Ne le supprimez jamais. Utilisez la copie du dossier sur le PC, pas la clé USB. Gardez toujours une copie récente du dossier « sauvegardes » hors du PC.</p></div>
+  </div>
+</div>
+
+<!-- ================= SOMMAIRE ================= -->
+<nav class="toc">
+  <h2>Sommaire</h2>
+  <p class="small">Pour le travail de tous les jours (ventes, réceptions, prêts, clients…), voyez le <b>Guide de la vendeuse</b> : l'administrateur peut faire tout ce qui y est décrit. Ce guide explique ce qui est en plus.</p>
+  <ol>
+    <li><span class="num">1</span><a href="#a1">Copier, démarrer et arrêter l'application</a><span class="pg">3</span></li>
+    <li><span class="num">2</span><a href="#a2">Première connexion et paramètres de la société</a><span class="pg">5</span></li>
+    <li><span class="num">3</span><a href="#a3">Les utilisateurs (comptes)</a><span class="pg">7</span></li>
+    <li><span class="num">4</span><a href="#a4">Fournisseurs et produits</a><span class="pg">10</span></li>
+    <li><span class="num">5</span><a href="#a5">Les parapharmacies partenaires et leurs soldes</a><span class="pg">13</span></li>
+    <li><span class="num">6</span><a href="#a6">Ajuster le stock (motif obligatoire)</a><span class="pg">14</span></li>
+    <li><span class="num">7</span><a href="#a7">Annuler une facture</a><span class="pg">15</span></li>
+    <li><span class="num">8</span><a href="#a8">Journal d'audit et historique des prix</a><span class="pg">16</span></li>
+    <li><span class="num">9</span><a href="#a9">Tableau de bord, péremptions et export CSV</a><span class="pg">18</span></li>
+    <li><span class="num">10</span><a href="#a10">Sauvegarder et restaurer</a><span class="pg">20</span></li>
+    <li><span class="num">11</span><a href="#a11">Dépannage</a><span class="pg">21</span></li>
+    <li><span class="num">12</span><a href="#a12">Mettre à jour l'application</a><span class="pg">22</span></li>
+  </ol>
+</nav>
+
+<!-- ================= 1 ================= -->
+<section class="chap" id="a1">
+  <h2 class="chap-title"><span class="n">1</span>Copier, démarrer et arrêter l'application</h2>
+  <p class="lead">Rien à installer et pas besoin d'Internet. Il faut Windows 10 ou 11 (64 bits).</p>
+
+  <h3>Le dossier « Mimosa Para »</h3>
+  <div class="folder">Mimosa Para\
+  Lancer l'application         ← démarrer
+  Arrêter l'application        ← arrêter
+  Sauvegarder                  ← faire une sauvegarde maintenant
+  Restaurer une sauvegarde     ← revenir à une sauvegarde
+  LISEZMOI.txt                 ← résumé
+  Guides\                      ← ce guide et celui de la vendeuse
+  donnees\                     ← VOS DONNÉES : base + photos (ne pas supprimer)
+  sauvegardes\                 ← sauvegardes datées
+  app\                         ← le programme (ne rien modifier)</div>
+  <p>Toutes les données (produits, ventes, clients, photos…) sont dans <b>donnees</b> : le fichier <b>mimosa.sqlite3</b> et le dossier <b>photos</b>.</p>
+
+  <h3>Copier sur le PC (à faire une seule fois)</h3>
+  <ol class="steps">
+    <li>Branchez la clé USB et ouvrez-la.</li>
+    <li>Copiez le dossier <b>Mimosa Para</b> entier sur le PC, par exemple dans <b>C:\Mimosa Para</b> ou sur le Bureau.</li>
+    <li>Utilisez ensuite toujours cette copie. Gardez la clé comme secours.</li>
+    <li>Au premier démarrage, un raccourci <b>Mimosa Para</b> (logo vert) apparaît sur le Bureau. Ensuite, double-cliquez simplement dessus. Raccourci supprimé par erreur ? Clic droit sur <b>Lancer l'application</b> &gt; <b>Envoyer vers</b> &gt; <b>Bureau (créer un raccourci)</b>.</li>
+  </ol>
+  <div class="warn"><b>Pourquoi pas depuis la clé ?</b>C'est possible (l'application prévient et demande confirmation), mais si la clé est retirée pendant le travail, les dernières ventes peuvent être perdues. Sur le PC, c'est plus rapide et plus sûr.</div>
+
+  <h3>Démarrer</h3>
+  <ol class="steps">
+    <li>Double-cliquez sur le raccourci <b>Mimosa Para</b> du Bureau (ou sur <b>Lancer l'application</b> dans le dossier).</li>
+    <li>Une petite fenêtre noire « Mimosa Para » s'ouvre, réduite dans la barre des tâches : c'est le moteur. <b>Ne la fermez pas</b> pendant la journée.</li>
+    <li>Quelques secondes après, l'application s'ouvre dans sa propre fenêtre, sur la page de connexion.</li>
+    <li>Fenêtre fermée par erreur ? Double-cliquez à nouveau sur <b>Lancer l'application</b> : elle se rouvre, sans rien perdre.</li>
+  </ol>
+
+  <h3>Arrêter</h3>
+  <ol class="steps">
+    <li>Double-cliquez sur <b>Arrêter l'application</b>, ou fermez la fenêtre noire « Mimosa Para ».</li>
+    <li>Le message « Mimosa Para est arrêté » s'affiche. Fermez la fenêtre de l'application.</li>
+    <li>Faites-le toujours avant d'éteindre le PC ou de retirer la clé.</li>
+  </ol>
+  <div class="tip"><b>Imprimante</b>Le bouton <b>Imprimer</b> d'une facture imprime directement sur l'<b>imprimante par défaut</b> de Windows, sans fenêtre de choix. Réglez-la une fois : Paramètres Windows &gt; Bluetooth et appareils &gt; Imprimantes.</div>
+</section>
+
+<!-- ================= 2 ================= -->
+<section class="chap" id="a2">
+  <h2 class="chap-title"><span class="n">2</span>Première connexion et paramètres de la société</h2>
+  <h3>Première connexion</h3>
+  <ol class="steps">
+    <li>Identifiant : <b>admin</b> · mot de passe de départ : <b>Mimosa-2026</b>.</li>
+    <li>L'application demande aussitôt un nouveau mot de passe (au moins 10 caractères). Choisissez-le et notez-le dans un endroit sûr.</li>
+    <li>Le mot de passe de départ ne marche plus ensuite.</li>
+  </ol>
+  <figure class="half"><img src="captures/02-mot-de-passe-obligatoire.png" alt=""><figcaption>Changement obligatoire du mot de passe de départ.</figcaption></figure>
+
+  <h3>Paramètres de la société</h3>
+  <ol class="steps">
+    <li>Menu <b class="ui">Paramètres</b> (partie Administration, en bas du menu).</li>
+    <li><b>Société</b> : nom, adresse, téléphone et <b>matricule fiscal</b> (il est mis en forme tout seul, ex. 1234567/A/P/M/000). Ils sont imprimés sur chaque facture.</li>
+    <li><b>Factures</b> : cochez <b>Afficher la TVA sur les factures</b> si vous voulez le détail HT / TVA. Décoché : la facture montre seulement les prix TTC.</li>
+    <li><b>Prêts entre parapharmacies</b> : <b>Alerte après (jours)</b>, le nombre de jours après lequel un prêt non rendu est signalé.</li>
+    <li>Cliquez sur <b class="ui">Enregistrer</b>.</li>
+  </ol>
+  <figure><img src="captures/03-parametres.png" alt=""><figcaption>Les paramètres de la société.</figcaption></figure>
+  <figure><img src="captures/40-parametres-tva.png" alt=""><figcaption>Bas de la page : option TVA des factures et alerte des prêts.</figcaption></figure>
+</section>
+
+<!-- ================= 3 ================= -->
+<section class="chap" id="a3">
+  <h2 class="chap-title"><span class="n">3</span>Les utilisateurs (comptes)</h2>
+  <p class="lead">Deux rôles : <b>Administrateur</b> (tout l'accès) et <b>Vendeuse</b> (ventes, réceptions, prêts, produits). Une personne = un compte : tout est enregistré à son nom.</p>
+
+  <h3>Créer un compte</h3>
+  <ol class="steps">
+    <li>Menu <b class="ui">Utilisateurs</b>, puis <b class="ui">Nouvel utilisateur</b>.</li>
+    <li><b>Identifiant de connexion</b> (ex. <i>salma</i>), prénom, nom, <b>Rôle</b>.</li>
+    <li>Un <b>mot de passe de départ</b> (10 caractères ou plus). Donnez-le à la personne.</li>
+    <li>Cliquez sur <b class="ui">Créer le compte</b>. À sa première connexion, elle choisit son propre mot de passe.</li>
+  </ol>
+  <figure><img src="captures/04-utilisateur-nouveau.png" alt=""><figcaption>Création du compte de la vendeuse.</figcaption></figure>
+  <figure><img src="captures/05-utilisateurs.png" alt=""><figcaption>La liste des comptes.</figcaption></figure>
+
+  <h3>Changer le rôle ou réinitialiser le mot de passe</h3>
+  <ol class="steps">
+    <li>Sur la ligne de la personne, cliquez sur <b class="ui">Modifier</b>.</li>
+    <li>Changez le <b>Rôle</b> si besoin.</li>
+    <li>Mot de passe oublié : tapez un <b>Nouveau mot de passe</b> et donnez-le à la personne. Elle devra le changer à sa prochaine connexion. (Laisser vide = pas de changement.)</li>
+    <li>Cliquez sur <b class="ui">Enregistrer</b>.</li>
+  </ol>
+  <figure class="half"><img src="captures/34-utilisateur-modifier.png" alt=""><figcaption>Modifier un compte : rôle et nouveau mot de passe.</figcaption></figure>
+
+  <h3>Désactiver un compte</h3>
+  <ol class="steps">
+    <li>Quand une personne quitte la parapharmacie : <b class="ui">Désactiver</b> sur sa ligne.</li>
+    <li>Elle ne peut plus se connecter. Son historique reste (ventes, mouvements). <b class="ui">Réactiver</b> la rend de nouveau active.</li>
+  </ol>
+  <div class="warn"><b>Ne partagez pas le compte admin</b>Donnez à chaque vendeuse son propre compte « Vendeuse ». Sinon le journal ne permet plus de savoir qui a fait quoi.</div>
+</section>
+
+<!-- ================= 4 ================= -->
+<section class="chap" id="a4">
+  <h2 class="chap-title"><span class="n">4</span>Fournisseurs et produits</h2>
+  <h3>Ajouter un fournisseur</h3>
+  <ol class="steps">
+    <li>Menu <b class="ui">Fournisseurs</b>, puis <b class="ui">Ajouter un fournisseur</b>.</li>
+    <li>Raison sociale, contact, téléphone… puis <b class="ui">Ajouter le fournisseur</b>.</li>
+  </ol>
+  <figure><img src="captures/39-fournisseurs.png" alt=""><figcaption>La page Fournisseurs.</figcaption></figure>
+
+  <h3>Ajouter un produit</h3>
+  <ol class="steps">
+    <li>Menu <b class="ui">Produits</b>, puis <b class="ui">Ajouter un produit</b>.</li>
+    <li>Photo (cliquez sur la zone photo), nom, marque, code-barres, catégorie, fournisseur.</li>
+    <li><b>Prix d'achat</b> et <b>Prix de vente</b> TTC en dinars (la marge s'affiche), <b>TVA (%)</b> : n'importe quel taux, par exemple 19, 7 ou 5,5. <b>Seuil d'alerte</b> (stock bas) et <b>Stock maximum</b>.</li>
+    <li>Cliquez sur <b class="ui">Ajouter le produit</b>. Le stock arrive ensuite par un bon de réception.</li>
+  </ol>
+
+  <h3>Ajouter une catégorie</h3>
+  <ol class="steps">
+    <li>Dans la fiche d'un produit (nouveau ou existant), sous <b>Catégorie</b>, cliquez sur <b class="ui">+ Nouvelle catégorie</b>.</li>
+    <li>Tapez le nom (ex. <i>Maquillage</i>) puis <b class="ui">Ajouter</b> (ou la touche Entrée).</li>
+    <li>La catégorie est créée et choisie pour ce produit. Elle apparaît aussi dans le filtre de la liste des produits.</li>
+  </ol>
+  <figure><img src="captures/41-nouvelle-categorie.png" alt=""><figcaption>Catégorie « Maquillage » ajoutée depuis la fiche produit.</figcaption></figure>
+  <div class="tip"><b>Catégories</b>L'administrateur et la vendeuse peuvent en ajouter ; chaque ajout est noté dans le <b>Journal d'audit</b>. Une catégorie qui contient des produits ne peut pas être supprimée.</div>
+  <figure><img src="captures/06-produit-fiche.png" alt=""><figcaption>La fiche d'un nouveau produit.</figcaption></figure>
+  <figure><img src="captures/07-produits-liste.png" alt=""><figcaption>Le catalogue avec les photos.</figcaption></figure>
+  <div class="tip"><b>Produit qui n'est plus vendu</b>Ouvrez sa fiche, cliquez sur <b class="ui">Retirer du catalogue</b> puis <b class="ui">Oui, retirer</b> (réservé à l'administrateur). Il disparaît de la liste ; son historique est conservé.</div>
+</section>
+
+<!-- ================= 5 ================= -->
+<section class="chap" id="a5">
+  <h2 class="chap-title"><span class="n">5</span>Les parapharmacies partenaires et leurs soldes</h2>
+  <ol class="steps">
+    <li>Menu <b class="ui">Partenaires</b>. Nouvelle : <b class="ui">Nouvelle parapharmacie</b> (nom, personne à contacter, téléphone).</li>
+    <li>Chaque carte montre le solde : <b>Elle nous doit</b> (nos prêts pas encore rendus) et <b>Nous lui devons</b> (nos emprunts pas encore rendus).</li>
+    <li>En bas de la carte : les prêts en cours, les unités en attente et depuis combien de jours.</li>
+    <li>Pour enregistrer un prêt, un emprunt ou un retour : voir le Guide de la vendeuse, chapitre 7.</li>
+  </ol>
+  <figure><img src="captures/32-partenaires-soldes.png" alt=""><figcaption>El Amen nous doit 2 fluides solaires ; nous devons 3 shampooings à Ennour.</figcaption></figure>
+  <div class="tip"><b>Supprimer une parapharmacie</b>Possible seulement pour l'administrateur, et seulement si elle n'a aucun prêt.</div>
+</section>
+
+<!-- ================= 6 ================= -->
+<section class="chap" id="a6">
+  <h2 class="chap-title"><span class="n">6</span>Ajuster le stock (motif obligatoire)</h2>
+  <p class="lead">Pour tout ce qui n'est ni une vente, ni une réception, ni un prêt : casse, produit périmé, erreur d'inventaire, retour client.</p>
+  <ol class="steps">
+    <li>Menu <b class="ui">Mouvements</b>, puis <b class="ui">Ajuster le stock</b>.</li>
+    <li><b>Retirer du stock</b> ou <b>Ajouter au stock</b>.</li>
+    <li>Choisissez le <b>Produit</b>, la <b>Quantité</b> et le <b>Lot</b> (Automatique = celui qui expire en premier).</li>
+    <li><b>Motif</b> (obligatoire) : Correction d'inventaire, Produit périmé, Casse / abîmé, Retour client ou Autre. Ajoutez une note si utile.</li>
+    <li>Cliquez sur <b class="ui">Enregistrer l'ajustement</b>.</li>
+  </ol>
+  <figure><img src="captures/31-ajustement.png" alt=""><figcaption>Retrait d'une crème cassée en rayon.</figcaption></figure>
+  <div class="tip"><b>Inventaire</b>Comptez le rayon, comparez avec la quantité affichée, et faites un ajustement « Correction d'inventaire » pour chaque écart.</div>
+</section>
+
+<!-- ================= 7 ================= -->
+<section class="chap" id="a7">
+  <h2 class="chap-title"><span class="n">7</span>Annuler une facture</h2>
+  <ol class="steps">
+    <li>Menu <b class="ui">Factures</b>, cliquez sur la facture.</li>
+    <li>Cliquez sur <b class="ui">Annuler la facture</b>, puis <b class="ui">Oui, annuler</b>.</li>
+    <li>Les produits reviennent en stock. La facture reste dans la liste, marquée « Annulée » (son numéro n'est jamais réutilisé).</li>
+  </ol>
+  <figure><img src="captures/35-factures.png" alt=""><figcaption>La liste des factures.</figcaption></figure>
+</section>
+
+<!-- ================= 8 ================= -->
+<section class="chap" id="a8">
+  <h2 class="chap-title"><span class="n">8</span>Journal d'audit et historique des prix</h2>
+  <p class="lead">Le journal garde la trace des actions importantes, avec la date, l'heure et la personne. Il ne peut pas être modifié.</p>
+  <ol class="steps">
+    <li>Menu <b class="ui">Journal d'audit</b>.</li>
+    <li>Filtrez par type : changement de prix, réception validée, prêt ou emprunt, retour de prêt, compte créé ou modifié, paramètres modifiés, facture annulée, produit archivé.</li>
+  </ol>
+  <figure><img src="captures/33-journal-audit.png" alt=""><figcaption>Le journal d'audit.</figcaption></figure>
+  <p>L'historique des prix d'un produit est aussi visible en bas de sa fiche (menu Produits &gt; cliquer sur le produit).</p>
+  <figure><img src="captures/14-produit-historique-prix.png" alt=""><figcaption>Historique des prix sur la fiche produit : ancien prix, nouveau prix, qui et quand.</figcaption></figure>
+</section>
+
+<!-- ================= 9 ================= -->
+<section class="chap" id="a9">
+  <h2 class="chap-title"><span class="n">9</span>Tableau de bord, péremptions et export CSV</h2>
+  <h3>Tableau de bord</h3>
+  <p>Pour l'administrateur : valeur du stock, chiffre d'affaires, marge potentielle, ruptures et stocks bas, péremptions proches et commande suggérée (pour revenir au stock maximum).</p>
+  <figure><img src="captures/30-admin-tableau-de-bord.png" alt=""><figcaption>Le tableau de bord de l'administrateur.</figcaption></figure>
+
+  <h3>Péremptions</h3>
+  <p>Menu <b class="ui">Péremptions</b> : les lots qui expirent dans les 6 prochains mois, classés par urgence. Planifiez promotions et retours fournisseur.</p>
+  <figure><img src="captures/36-peremptions.png" alt=""><figcaption>Les lots à surveiller.</figcaption></figure>
+
+  <h3>Exporter les mouvements (Excel)</h3>
+  <ol class="steps">
+    <li>Menu <b class="ui">Mouvements</b>, choisissez les dates et les filtres voulus.</li>
+    <li>Cliquez sur <b class="ui">Exporter en CSV</b>. Le fichier arrive dans <b>Téléchargements</b>.</li>
+    <li>Ouvrez-le avec Excel (les accents et les colonnes sont prêts pour Excel en français).</li>
+  </ol>
+  <figure><img src="captures/25-mouvements.png" alt=""><figcaption>La page Mouvements et le bouton Exporter en CSV.</figcaption></figure>
+</section>
+
+<!-- ================= 10 ================= -->
+<section class="chap" id="a10">
+  <h2 class="chap-title"><span class="n">10</span>Sauvegarder et restaurer</h2>
+  <p class="lead">Une sauvegarde est un fichier daté (ex. <b>sauvegarde-2026-11-25_17h06.zip</b>) qui contient toute la base et les photos.</p>
+
+  <h3>Sauvegardes automatiques</h3>
+  <p>Au premier démarrage de chaque journée, une sauvegarde <b>sauvegarde-auto-…</b> est faite dans le dossier <b>sauvegardes</b>. Les 30 dernières sont gardées.</p>
+
+  <h3>Faire une sauvegarde à la main</h3>
+  <ol class="steps">
+    <li>Double-cliquez sur <b>Sauvegarder</b> (l'application peut rester ouverte).</li>
+    <li>Le message « Sauvegarde créée » donne le nom du fichier.</li>
+  </ol>
+
+  <h3>Mettre les sauvegardes à l'abri (chaque semaine)</h3>
+  <ol class="steps">
+    <li>Branchez une clé USB ou un disque externe.</li>
+    <li>Copiez-y le dossier <b>sauvegardes</b> entier.</li>
+    <li>Rangez la clé hors de la parapharmacie si possible. Un PC peut tomber en panne ou être volé.</li>
+  </ol>
+
+  <h3>Restaurer une sauvegarde</h3>
+  <ol class="steps">
+    <li>Double-cliquez sur <b>Restaurer une sauvegarde</b>. Une fenêtre noire liste les sauvegardes, la plus récente en premier.</li>
+    <li>Tapez le <b>numéro</b> de la sauvegarde voulue puis <b>Entrée</b>. (Entrée seule = annuler.)</li>
+    <li>Tapez <b>OUI</b> puis <b>Entrée</b> pour confirmer.</li>
+    <li>L'application s'arrête, une copie des données actuelles est faite (par sécurité), puis la sauvegarde est remise en place.</li>
+    <li>Appuyez sur Entrée pour fermer, puis double-cliquez sur <b>Lancer l'application</b>.</li>
+  </ol>
+  <div class="warn"><b>Tout ce qui a été saisi après la sauvegarde choisie est remplacé.</b>Rien n'est perdu pour de bon : la copie de sécurité faite juste avant apparaît en tête de la liste si vous devez revenir en arrière.</div>
+
+  <h3>Changer de PC</h3>
+  <ol class="steps">
+    <li>Sur l'ancien PC : <b>Arrêter l'application</b>.</li>
+    <li>Copiez le dossier <b>Mimosa Para</b> entier (avec <b>donnees</b> et <b>sauvegardes</b>) sur une clé, puis sur le nouveau PC.</li>
+    <li>Sur le nouveau PC : <b>Lancer l'application</b>. Tout est là.</li>
+  </ol>
+</section>
+
+<!-- ================= 11 ================= -->
+<section class="chap" id="a11">
+  <h2 class="chap-title"><span class="n">11</span>Dépannage</h2>
+  <table class="simple">
+    <tr><th>Message ou problème</th><th>Que faire</th></tr>
+    <tr><td>« Windows a protégé votre ordinateur » (SmartScreen)</td><td>Cliquez sur <b>Informations complémentaires</b>, puis <b>Exécuter quand même</b>. Une seule fois par PC.</td></tr>
+    <tr><td>L'antivirus pose une question sur <b>python.exe</b></td><td>C'est le moteur de l'application (signé par la Python Software Foundation). Autorisez-le. Si l'antivirus l'a mis en quarantaine, restaurez-le ou recopiez le dossier depuis la clé.</td></tr>
+    <tr><td>Le pare-feu Windows pose une question</td><td>Normalement non : l'application ne parle qu'avec ce PC. Si la question apparaît, choisissez <b>Annuler</b> : l'application marche quand même.</td></tr>
+    <tr><td>« Mimosa Para est lancé depuis une clé USB… »</td><td>Répondez <b>Non</b>, copiez le dossier sur le PC (chapitre 1) et lancez-le depuis là.</td></tr>
+    <tr><td>« Aucun port libre… » ou « Le port … vient d'être pris »</td><td>Un autre programme occupe le réseau interne. Relancez ; si cela continue, redémarrez le PC. L'application choisit toute seule un port libre (8000 à 8099).</td></tr>
+    <tr><td>« La base de données est occupée / verrouillée »</td><td>Une autre fenêtre de Mimosa Para tourne déjà. Cliquez sur <b>Arrêter l'application</b>, attendez 5 secondes, puis <b>Lancer l'application</b>.</td></tr>
+    <tr><td>« Impossible d'écrire dans le dossier… »</td><td>La clé est protégée en écriture, ou le dossier est en lecture seule. Copiez le dossier sur le PC.</td></tr>
+    <tr><td>« Fichier manquant… »</td><td>Le dossier a été copié en partie (ou l'antivirus a retiré un fichier). Recopiez le dossier <b>app</b> depuis la clé de livraison, sans toucher à <b>donnees</b>.</td></tr>
+    <tr><td>L'application ne s'ouvre pas, rien ne se passe</td><td><b>Arrêter l'application</b>, attendez 5 secondes, <b>Lancer l'application</b>. Sinon redémarrez le PC.</td></tr>
+    <tr><td>Mot de passe admin perdu</td><td>Si un autre compte administrateur existe, il peut le réinitialiser (chapitre 3). Sinon, contactez le développeur : ne supprimez pas la base.</td></tr>
+    <tr><td>Autre erreur</td><td>Notez le message. Le détail est écrit dans <b>donnees\journal.txt</b> : envoyez ce fichier au développeur.</td></tr>
+  </table>
+  <p class="small">Windows 7, Windows 8 et les PC 32 bits ne sont pas pris en charge.</p>
+</section>
+
+<!-- ================= 12 ================= -->
+<section class="chap" id="a12">
+  <h2 class="chap-title"><span class="n">12</span>Mettre à jour l'application</h2>
+  <p class="lead">Quand le développeur envoie une nouvelle version, il envoie un fichier <b>Mise a jour Mimosa Para …zip</b> (par e-mail, WhatsApp ou clé USB). Vos données et vos sauvegardes ne sont <b>jamais</b> touchées.</p>
+
+  <h3>Méthode simple (un double-clic)</h3>
+  <ol class="steps">
+    <li>Enregistrez le fichier .zip reçu (dans Téléchargements, sur le Bureau ou dans le dossier Mimosa Para). Ne l'ouvrez pas.</li>
+    <li>Dans le dossier Mimosa Para, glissez le fichier .zip sur <b>Mettre à jour</b> (ou double-cliquez sur <b>Mettre à jour</b> : il trouve tout seul le fichier le plus récent).</li>
+    <li>La fenêtre affiche la version actuelle et la nouvelle. Tapez <b>OUI</b> puis <b>Entrée</b>.</li>
+    <li>L'application s'arrête, la mise à jour s'installe, puis l'application redémarre.</li>
+    <li>Au redémarrage, une sauvegarde <b>sauvegarde-avant-mise-a-jour-…</b> est faite automatiquement avant d'adapter la base.</li>
+  </ol>
+
+  <h3>Méthode à la main (si « Mettre à jour » n'existe pas encore dans votre dossier)</h3>
+  <ol class="steps">
+    <li>Double-cliquez sur <b>Arrêter l'application</b>.</li>
+    <li>Double-cliquez sur le fichier .zip reçu : il contient un dossier <b>Mimosa Para</b>.</li>
+    <li>Glissez ce dossier <b>Mimosa Para</b> à l'endroit où se trouve le vôtre (ex. le Bureau ou C:\).</li>
+    <li>Windows dit que le dossier existe déjà : choisissez <b>Remplacer les fichiers dans la destination</b>.</li>
+    <li>Lancez l'application comme d'habitude. La sauvegarde avant mise à jour est faite toute seule.</li>
+  </ol>
+  <div class="warn"><b>En cas de souci après une mise à jour</b>Ne supprimez rien. Prévenez le développeur. Vos données d'avant la mise à jour sont dans <b>sauvegardes</b> (fichier « avant mise à jour »).</div>
+  <footer class="end">Mimosa Para · Conçu et développé par Ghaith Chaabi · Guide de l'administrateur, édition novembre 2026.</footer>
+</section>
+</body>
+</html>

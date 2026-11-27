@@ -91,20 +91,20 @@ def invoice_totals(invoice):
 def qr_payload(invoice, totals):
     """JSON compact lu par le QR code : de quoi vérifier la facture sans ouvrir l'application."""
     client = invoice.client
-    return json.dumps(
-        {
-            "invoice": invoice.number,
-            "date": timezone.localdate(invoice.created_at).isoformat(),
-            "client": client.number if client else "",
-            "name": client.full_name if client else "",
-            "ht": str(totals["ht"]),
-            "tva": str(totals["tva"]),
-            "ttc": str(totals["ttc"]),
-            "mf": CompanySettings.load().matricule_fiscal,
-        },
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    company = CompanySettings.load()
+    data = {
+        "invoice": invoice.number,
+        "date": timezone.localdate(invoice.created_at).isoformat(),
+        "client": client.number if client else "",
+        "name": client.full_name if client else "",
+        "ht": str(totals["ht"]),
+        "tva": str(totals["tva"]),
+        "ttc": str(totals["ttc"]),
+        "mf": company.matricule_fiscal,
+    }
+    if not company.show_tva:  # factures sans TVA : le QR ne porte que le TTC
+        del data["ht"], data["tva"]
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 QR_BORDER = 4  # marge blanche obligatoire autour du code, en modules

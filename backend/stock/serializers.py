@@ -8,12 +8,45 @@ from .models import AuditLog, Category, Lot, PriceHistory, Product, StockMovemen
 from .permissions import is_admin
 
 
+CATEGORY_COLORS = ["#1F7A4D", "#E0A526", "#3E7CB1", "#D78BA6", "#8A6BBE", "#C8673B", "#4BA3A0", "#7A8B3C", "#B8545B"]
+
+
 class CategorySerializer(serializers.ModelSerializer):
+    """Catégories : l'administrateur et la vendeuse en ajoutent et les renomment (journal d'audit)."""
+
     product_count = serializers.IntegerField(read_only=True, default=0)
+    color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False,
+                                   error_messages={"invalid": "Couleur invalide (ex. #1F7A4D)."})
 
     class Meta:
         model = Category
         fields = ["id", "name", "color", "product_count"]
+        extra_kwargs = {"name": {"validators": [], "error_messages": {
+            "blank": "Donnez un nom à la catégorie.", "max_length": "80 caractères au maximum."}}}
+
+    def validate_name(self, value):
+        name = " ".join(value.split())
+        if not name:
+            raise serializers.ValidationError("Donnez un nom à la catégorie.")
+        same = Category.objects.filter(name__iexact=name)
+        if self.instance:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError(f"La catégorie « {same.first().name} » existe déjà.")
+        return name
+
+    def create(self, validated_data):
+        validated_data.setdefault("color", CATEGORY_COLORS[Category.objects.count() % len(CATEGORY_COLORS)])
+        category = super().create(validated_data)
+        record(self.context["request"].user, AuditLog.CATEGORY_CHANGED, category, {"name": [None, category.name]})
+        return category
+
+    def update(self, instance, validated_data):
+        old = instance.name
+        category = super().update(instance, validated_data)
+        if category.name != old:
+            record(self.context["request"].user, AuditLog.CATEGORY_CHANGED, category, {"name": [old, category.name]})
+        return category
 
 
 class SupplierSerializer(serializers.ModelSerializer):
@@ -50,6 +83,15 @@ class ProductSerializer(serializers.ModelSerializer):
         max_digits=10, decimal_places=3, min_value=0, required=False,
         error_messages={"min_value": "Le prix ne peut pas être négatif."},
     )
+    # Taux libre (0 à 100 %, 2 décimales), modifiable par l'administrateur et la vendeuse ; chaque
+    # changement est gardé dans l'historique du produit. Une facture garde le taux du jour de la vente.
+    tva_rate = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False,
+        error_messages={"min_value": "Le taux de TVA ne peut pas être négatif.",
+                        "max_value": "Le taux de TVA ne peut pas dépasser 100 %%.",
+                        "max_decimal_places": "Deux chiffres après la virgule au maximum (ex. 5,5 ou 18,75).",
+                        "invalid": "Taux de TVA invalide : un nombre comme 19 ou 5,5."},
+    )
     quantity = serializers.IntegerField(read_only=True)
     status = serializers.CharField(read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
@@ -75,7 +117,7 @@ class ProductSerializer(serializers.ModelSerializer):
         return lot.expiry_date if lot else None
 
     # Champs que seule l'admin peut changer : taux de TVA (montants des factures) et archivage.
-    ADMIN_FIELDS = {"tva_rate": "Le taux de TVA", "is_active": "L'archivage"}
+    ADMIN_FIELDS = {"is_active": "L'archivage"}
 
     def validate(self, attrs):
         lo = attrs.get("min_stock", getattr(self.instance, "min_stock", 0))

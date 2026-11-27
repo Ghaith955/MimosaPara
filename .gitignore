@@ -13,3 +13,5 @@ node_modules/
 .impeccable/config.local.json
 .impeccable/hook.cache.json
 .playwright-cli/
+release/
+serveur.log

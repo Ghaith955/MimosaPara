@@ -35,7 +35,7 @@ export default function Products({ onNewMovement, refreshKey }) {
     () => api.products({ q, status, category }),
     [q, status, category, refreshKey],
   )
-  const { data: categories } = useFetch(api.categories)
+  const { data: categories, reload: reloadCategories } = useFetch(api.categories)
   const { data: suppliers } = useFetch(api.suppliers)
 
   useEffect(() => {
@@ -165,6 +165,7 @@ export default function Products({ onNewMovement, refreshKey }) {
         <ProductEditor
           product={editing}
           categories={categories || []}
+          onCategoryAdded={reloadCategories}
           suppliers={suppliers || []}
           onClose={closeEditor}
           onSaved={() => {
@@ -236,9 +237,9 @@ function PhotoPicker({ current, error, onPick, onRemove }) {
 }
 
 const EMPTY = { name: '', brand: '', description: '', barcode: '', category: '', supplier: '', purchase_price: '', sale_price: '', tva_rate: '19.00', min_stock: 5, max_stock: 40, location: '' }
-const TVA_RATES = ['0.00', '7.00', '13.00', '19.00']
+const TVA_SUGGESTIONS = ['0', '7', '13', '19'] // taux courants proposés ; tout autre taux est accepté
 
-function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
+function ProductEditor({ product, categories: initialCategories, suppliers, onClose, onSaved, onCategoryAdded }) {
   const toast = useToast()
   const { isAdmin } = useUser()
   const isNew = !product.id
@@ -247,10 +248,28 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [photo, setPhoto] = useState({}) // { file, preview, removed, error }
   const [confirming, setConfirming] = useState(false)
+  const [categories, setCategories] = useState(initialCategories)
+  const [newCategory, setNewCategory] = useState(null) // null = fermé ; sinon { name, error, saving }
+  useEffect(() => setCategories(initialCategories), [initialCategories])
   useFocusFirstError(errors, 'product-form')
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   useEffect(() => () => photo.preview && URL.revokeObjectURL(photo.preview), [photo.preview])
+
+  async function addCategory() {
+    if (!newCategory?.name.trim()) return setNewCategory((c) => ({ ...c, error: 'Donnez un nom à la catégorie.' }))
+    setNewCategory((c) => ({ ...c, saving: true, error: null }))
+    try {
+      const created = await api.saveCategory({ name: newCategory.name })
+      setCategories((list) => [...list, created].sort((a, b) => a.name.localeCompare(b.name, 'fr')))
+      setForm((f) => ({ ...f, category: String(created.id) }))
+      setNewCategory(null)
+      toast(`Catégorie « ${created.name} » ajoutée`)
+      onCategoryAdded?.()
+    } catch (er) {
+      setNewCategory((c) => ({ ...c, saving: false, error: er.fields?.name?.[0] || er.message }))
+    }
+  }
 
   function pickPhoto(file) {
     if (!file) return
@@ -347,6 +366,31 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
             <option value="" disabled>Choisir…</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          {newCategory ? (
+            <span className="newcat">
+              <input
+                autoFocus
+                value={newCategory.name}
+                placeholder="Nom de la nouvelle catégorie"
+                aria-label="Nom de la nouvelle catégorie"
+                maxLength={80}
+                onChange={(e) => setNewCategory({ name: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); addCategory() }
+                  if (e.key === 'Escape') { e.stopPropagation(); setNewCategory(null) }
+                }}
+              />
+              <button type="button" className="btn btn--primary btn--small" onClick={addCategory} disabled={newCategory.saving}>
+                {newCategory.saving ? 'Ajout…' : 'Ajouter'}
+              </button>
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => setNewCategory(null)}>Annuler</button>
+              {newCategory.error && <span className="field__error newcat__error">{newCategory.error}</span>}
+            </span>
+          ) : (
+            <button type="button" className="textlink newcat__open" onClick={() => setNewCategory({ name: '' })}>
+              <Plus size={15} /> Nouvelle catégorie
+            </button>
+          )}
         </Field>
         <Field label="Fournisseur" error={err('supplier')}>
           <select value={form.supplier} onChange={set('supplier')}>
@@ -360,12 +404,11 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
         <Field label="Prix de vente (DT)" error={err('sale_price')} hint={margin != null ? `Marge : ${margin.toFixed(1)} %` : null}>
           <input type="number" step="0.001" min="0" value={form.sale_price} onChange={set('sale_price')} />
         </Field>
-        <Field label="TVA" error={err('tva_rate')} hint={isAdmin ? 'Le prix de vente est TTC' : 'Modifiable par l’administrateur'}>
-          <select value={form.tva_rate} onChange={set('tva_rate')} disabled={!isAdmin}>
-            {[...new Set([...TVA_RATES, form.tva_rate])].map((r) => (
-              <option key={r} value={r}>{Number(r).toLocaleString('fr-FR')} %</option>
-            ))}
-          </select>
+        <Field label="TVA (%)" error={err('tva_rate')} hint="N’importe quel taux (ex. 19 ou 5,5). Le prix de vente est TTC">
+          <input type="number" step="0.01" min="0" max="100" list="tva-courantes" value={form.tva_rate} onChange={set('tva_rate')} />
+          <datalist id="tva-courantes">
+            {TVA_SUGGESTIONS.map((r) => <option key={r} value={r}>{r} %</option>)}
+          </datalist>
         </Field>
         <Field label="Seuil d'alerte" error={err('min_stock')} hint="Stock bas en dessous de ce nombre">
           <input type="number" min="0" value={form.min_stock} onChange={set('min_stock')} />
@@ -406,6 +449,8 @@ function ProductEditor({ product, categories, suppliers, onClose, onSaved }) {
   )
 }
 
+const fmt = (field, v) => (field === 'tva_rate' ? `${Number(v).toLocaleString('fr-FR')} %` : price(v))
+
 function PriceHistory({ productId }) {
   const { data } = useFetch(() => api.priceHistory(productId), [productId])
   if (!data?.length) return null
@@ -416,7 +461,7 @@ function PriceHistory({ productId }) {
         {data.map((h) => (
           <li key={h.id}>
             <span>{h.field_label}</span>
-            <span className="num">{price(h.old_price)} → <strong>{price(h.new_price)}</strong></span>
+            <span className="num">{fmt(h.field, h.old_price)} → <strong>{fmt(h.field, h.new_price)}</strong></span>
             <span className="muted small">{h.user_name} · {date(h.changed_at)}</span>
           </li>
         ))}

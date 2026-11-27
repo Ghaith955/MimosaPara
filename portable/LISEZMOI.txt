@@ -1,0 +1,97 @@
+﻿MIMOSA PARA - Gestion de stock de la parapharmacie
+==================================================
+
+Rien à installer, pas besoin d'Internet. Windows 10 ou 11 (64 bits).
+Non pris en charge : Windows 7, Windows 8, Windows 32 bits.
+Guides illustrés (vendeuse, administrateur) : dossier « Guides ».
+
+
+1. COPIER SUR LE PC (recommandé)
+--------------------------------
+Travailler directement sur la clé USB est possible, mais si la clé est retirée
+pendant l'utilisation, les dernières données peuvent être perdues.
+
+  1. Branchez la clé USB.
+  2. Copiez le dossier « Mimosa Para » entier sur le PC
+     (par exemple sur le Bureau, ou dans C:\Mimosa Para).
+  3. Utilisez ensuite toujours cette copie. Gardez la clé comme secours.
+
+
+2. DÉMARRER
+-----------
+  1. Ouvrez le dossier « Mimosa Para ».
+  2. Double-cliquez sur « Lancer l'application ».
+  3. L'application s'ouvre dans sa propre fenêtre (une petite fenêtre noire
+     « Mimosa Para » reste réduite dans la barre des tâches : ne la fermez pas).
+
+Première connexion :
+  Identifiant : admin
+  Mot de passe : Mimosa-2026
+  L'application vous demande aussitôt de choisir votre propre mot de passe.
+  Ensuite : Administration > Paramètres (nom, adresse, matricule fiscal),
+  puis Administration > Utilisateurs pour créer le compte de la vendeuse.
+
+Au premier démarrage, un raccourci « Mimosa Para » est créé sur le Bureau :
+ensuite, double-cliquez simplement dessus. (Pas de raccourci si l'application
+est lancée depuis la clé USB.)
+
+
+3. ARRÊTER
+----------
+  Double-cliquez sur « Arrêter l'application »,
+  ou fermez la fenêtre noire « Mimosa Para » dans la barre des tâches.
+  Pensez à arrêter l'application avant d'éteindre le PC ou de retirer la clé.
+
+
+4. SAUVEGARDER
+--------------
+  - Une sauvegarde automatique est faite au premier démarrage de chaque journée.
+  - Sauvegarde à la main : double-cliquez sur « Sauvegarder ».
+  - Les sauvegardes sont dans le dossier « sauvegardes » (fichiers datés).
+  - Copiez régulièrement ce dossier sur une clé USB ou un disque externe.
+
+  Revenir à une sauvegarde : double-cliquez sur « Restaurer une sauvegarde »,
+  choisissez le numéro, tapez OUI. Les données actuelles sont copiées avant.
+
+
+5. SI WINDOWS AFFICHE UN AVERTISSEMENT
+--------------------------------------
+  - « Windows a protégé votre ordinateur » (SmartScreen) :
+    cliquez sur « Informations complémentaires » puis « Exécuter quand même ».
+  - L'antivirus pose une question sur python.exe : c'est le moteur de
+    l'application (signé par la Python Software Foundation). Autorisez-le.
+  - Le pare-feu Windows ne devrait rien demander : l'application ne
+    communique qu'avec ce PC. S'il pose une question, choisissez « Annuler » :
+    cela n'empêche pas l'application de fonctionner.
+
+
+6. METTRE À JOUR
+----------------
+  Vous recevez un fichier « Mise a jour Mimosa Para ….zip » :
+  glissez-le sur « Mettre à jour », tapez OUI. L'application redémarre.
+  Vos données et vos sauvegardes ne sont jamais touchées, et une
+  sauvegarde est faite automatiquement avant la nouvelle version.
+
+
+7. EN CAS DE PROBLÈME
+---------------------
+  - L'application ne s'ouvre pas : double-cliquez sur « Arrêter l'application »,
+    attendez 5 secondes, puis sur « Lancer l'application ».
+  - Toujours bloqué : redémarrez le PC et relancez.
+  - Un message d'erreur s'affiche : notez-le. Le détail est enregistré
+    dans le fichier donnees\journal.txt.
+
+
+CONTENU DU DOSSIER
+------------------
+  Lancer l'application      démarrer
+  Arrêter l'application     arrêter
+  Sauvegarder               faire une sauvegarde maintenant
+  Restaurer une sauvegarde  revenir à une sauvegarde
+  Mettre à jour             installer une nouvelle version (fichier .zip reçu)
+  Guides                    guides d'utilisation (vendeuse, administrateur)
+  donnees                   VOS DONNÉES : base et photos (ne pas supprimer)
+  sauvegardes               les sauvegardes datées
+  app                       le programme (ne rien modifier)
+
+Conçu et développé par Ghaith Chaabi.

@@ -31,6 +31,7 @@ urlpatterns = [
     path("api/auth/me/", auth_views.me),
     path("api/auth/login/", auth_views.login_view),
     path("api/auth/logout/", auth_views.logout_view),
+    path("api/auth/password/", auth_views.change_password),
     path("api/dashboard/", views.dashboard),
     path("api/settings/", company.company_settings),
     path("api/", include(router.urls)),

@@ -29,6 +29,7 @@ export default function Settings() {
         phone: form.phone,
         matricule_fiscal: form.matricule_fiscal,
         loan_alert_days: Number(form.loan_alert_days),
+        show_tva: form.show_tva,
       })
       setForm(saved)
       toast('Paramètres enregistrés')
@@ -68,6 +69,15 @@ export default function Settings() {
           <Field label="Matricule fiscal" error={err('matricule_fiscal')} hint="Avec ou sans barres. Ex. 0000120/H/P/M/000">
             <input value={form.matricule_fiscal} onChange={set('matricule_fiscal')} spellCheck={false} maxLength={24} placeholder="0000120/H/P/M/000…" />
           </Field>
+
+          <h2 className="settings__title field--span2">Factures</h2>
+          <label className="checkline field--span2">
+            <input type="checkbox" checked={form.show_tva} onChange={(e) => setForm((f) => ({ ...f, show_tva: e.target.checked }))} />
+            <span>
+              <strong>Afficher la TVA sur les factures</strong>
+              <small className="muted">Décoché : seulement les prix et le total TTC (ni colonne TVA, ni total HT, ni TVA dans le QR code).</small>
+            </span>
+          </label>
 
           <h2 className="settings__title field--span2">Prêts entre parapharmacies</h2>
           <Field label="Alerte après (jours)" error={err('loan_alert_days')} hint="Un prêt ou emprunt ouvert plus longtemps est signalé">

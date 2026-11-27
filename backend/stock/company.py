@@ -20,7 +20,7 @@ class CompanySettingsSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CompanySettings
-        fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "updated_at"]
+        fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "show_tva", "updated_at"]
         read_only_fields = ["updated_at"]
         extra_kwargs = {"name": {"error_messages": {"blank": "Indiquez le nom de la société."}}}
 
@@ -28,7 +28,8 @@ class CompanySettingsSerializer(serializers.ModelSerializer):
 def company_block():
     """Coordonnées imprimées en tête de facture."""
     c = CompanySettings.load()
-    return {"name": c.name, "address": c.address, "phone": c.phone, "matricule_fiscal": format_mf(c.matricule_fiscal)}
+    return {"name": c.name, "address": c.address, "phone": c.phone, "matricule_fiscal": format_mf(c.matricule_fiscal),
+            "show_tva": c.show_tva}
 
 
 @api_view(["GET", "PATCH"])
@@ -39,7 +40,7 @@ def company_settings(request):
         return Response(CompanySettingsSerializer(obj).data)
     ser = CompanySettingsSerializer(obj, data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
-    fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days"]
+    fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "show_tva"]
     before = {f: getattr(obj, f) for f in fields}
     with transaction.atomic():
         ser.save()

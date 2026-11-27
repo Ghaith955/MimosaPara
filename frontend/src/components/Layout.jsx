@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
+import PasswordModal from './PasswordForm'
 import {
   LayoutGrid,
   Package,
@@ -20,6 +21,7 @@ import {
   Menu,
   ExternalLink,
   LogOut,
+  KeyRound,
 } from 'lucide-react'
 
 const NAV = [
@@ -68,6 +70,7 @@ export function Logo() {
 export default function Layout({ user, onLogout }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [alerts, setAlerts] = useState(0)
@@ -153,6 +156,9 @@ export default function Layout({ user, onLogout }) {
               <strong>{user.name}</strong>
               <small>{user.role_label}</small>
             </span>
+            <button className="iconbtn" onClick={() => setPasswordOpen(true)} aria-label="Changer mon mot de passe" title="Changer mon mot de passe">
+              <KeyRound size={18} />
+            </button>
             <button className="iconbtn" onClick={onLogout} aria-label="Se déconnecter" title="Se déconnecter">
               <LogOut size={18} />
             </button>
@@ -161,6 +167,7 @@ export default function Layout({ user, onLogout }) {
         <main className="content" id="contenu" tabIndex={-1}>
           <Outlet />
         </main>
+        {passwordOpen && <PasswordModal onClose={() => setPasswordOpen(false)} />}
       </div>
     </div>
   )

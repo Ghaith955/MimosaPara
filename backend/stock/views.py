@@ -53,9 +53,23 @@ def products_with_qty():
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
+    """Ajout et renommage : admin et vendeuse. Suppression : admin, et seulement sans produit."""
+
     serializer_class = CategorySerializer
-    permission_classes = [IsAuthenticated, AdminOrReadOnly]
     queryset = Category.objects.annotate(product_count=Count("products"))
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsAdmin()]
+        return [IsAuthenticated()]
+
+    def destroy(self, request, *args, **kwargs):
+        category = self.get_object()
+        if category.product_count:
+            return Response({"detail": f"« {category.name} » contient {category.product_count} produit(s) : "
+                                       "changez-les de catégorie avant de la supprimer."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return super().destroy(request, *args, **kwargs)
 
 
 class SupplierViewSet(viewsets.ModelViewSet):

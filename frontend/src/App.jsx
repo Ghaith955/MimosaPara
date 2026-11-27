@@ -21,6 +21,7 @@ import Audit from './pages/Audit'
 import { RequireAdmin } from './components/auth'
 import { UserContext } from './lib/user'
 import Login from './pages/Login'
+import ForcePassword from './pages/ForcePassword'
 
 export default function App() {
   const [user, setUser] = useState(undefined) // undefined = vérification en cours
@@ -53,6 +54,8 @@ export default function App() {
       <UserContext.Provider value={user}>
       {!user ? (
         <Login onLogin={setUser} />
+      ) : user.must_change_password ? (
+        <ForcePassword user={user} onDone={setUser} onLogout={logout} />
       ) : (
         <BrowserRouter>
           <Routes>

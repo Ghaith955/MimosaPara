@@ -36,6 +36,9 @@ ACCOUNTS = [
 ]
 
 CATEGORIES = [("Soins visage", "#1F7A4D"), ("Solaires", "#E0A526"), ("Hygiène & corps", "#3E8EA8")]
+# Installation chez un client (seed --base) : rayons habituels d'une parapharmacie, sans données de démo
+BASE_CATEGORIES = CATEGORIES + [("Bébé & maman", "#D78BA6"), ("Capillaires", "#8A6BBE"),
+                                ("Compléments", "#C8673B"), ("Bucco-dentaire", "#4BA3A0")]
 
 SUPPLIER = {"name": "Carthage Santé Distribution", "contact_name": "Service commandes", "phone": "+216 71 000 101",
             "email": "commandes@carthage-sante.example", "city": "Tunis", "lead_time_days": 2}
@@ -90,9 +93,17 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true",
                             help="Efface les données métier (produits, stock, factures, prêts…) avant de recréer. Les comptes restent.")
+        parser.add_argument("--base", action="store_true",
+                            help="Installation client : catégories et paramètres seulement (ni comptes, ni données de démo).")
 
     @transaction.atomic
-    def handle(self, *args, reset=False, **kwargs):
+    def handle(self, *args, reset=False, base=False, **kwargs):
+        if base:
+            CompanySettings.load()
+            for name, color in BASE_CATEGORIES:
+                Category.objects.get_or_create(name=name, defaults={"color": color})
+            self.stdout.write(self.style.SUCCESS(f"{Category.objects.count()} catégories prêtes."))
+            return
         User = get_user_model()
         accounts = {}
         for username, first_name, admin, env in ACCOUNTS:
