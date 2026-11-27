@@ -195,4 +195,6 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": os.environ.get("DJANGO_LOG_LEVEL", "WARNING")},
+    # Les 4xx (« Unauthorized », « Bad Request »…) sont des WARNING : masqués quand DJANGO_LOG_LEVEL=ERROR.
+    "loggers": {"django.request": {"level": os.environ.get("DJANGO_LOG_LEVEL", "WARNING")}},
 }

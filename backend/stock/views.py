@@ -18,7 +18,7 @@ from .invoices import InvoiceCreateSerializer, InvoiceSerializer, cancel_invoice
 from .models import AuditLog, Category, Invoice, Lot, PartnerParapharmacy, Product, StockMovement, Supplier
 from .audit import record
 from .images import normalize_product_image
-from .permissions import AdminOrReadOnly, IsAdmin, is_admin
+from .permissions import IsAdmin, is_admin
 from .serializers import (
     AdjustmentSerializer,
     CategorySerializer,
@@ -73,9 +73,15 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 
 class SupplierViewSet(viewsets.ModelViewSet):
+    """Ajout et modification : admin et vendeuse. Suppression : admin."""
+
     serializer_class = SupplierSerializer
-    permission_classes = [IsAuthenticated, AdminOrReadOnly]
     queryset = Supplier.objects.annotate(product_count=Count("products"))
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsAdmin()]
+        return [IsAuthenticated()]
 
 
 class ProductViewSet(viewsets.ModelViewSet):

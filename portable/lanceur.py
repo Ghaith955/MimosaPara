@@ -34,6 +34,7 @@ PHOTOS = DATA / "photos"
 DB = DATA / "mimosa.sqlite3"
 BACKUPS = ROOT / "sauvegardes"
 STATE = DATA / "serveur.json"      # port du serveur en marche
+PORT_FILE = DATA / "port.txt"      # dernier port utilisé : repris au redémarrage (la fenêtre ouverte se reconnecte)
 STOP_FLAG = DATA / "arreter.demande"
 LOG = DATA / "journal.txt"
 VERSION_FILE = APP / "VERSION"           # version du programme (écrite à la construction)
@@ -47,6 +48,9 @@ AUTO_BACKUPS_KEPT = 30
 
 # ---------- messages ----------
 
+CONSOLE = sys.stdout is not None  # False sous pythonw : le serveur tourne sans fenêtre noire
+
+
 def log(text):
     try:
         DATA.mkdir(parents=True, exist_ok=True)
@@ -55,7 +59,7 @@ def log(text):
             f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}  {text}\n")
     except OSError:
         pass
-    if sys.stdout:
+    if CONSOLE:
         try:
             print(text, flush=True)
         except Exception:
@@ -100,7 +104,11 @@ def running_port():
 
 
 def free_port():
-    for port in PORTS:
+    try:
+        last = int(PORT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = None
+    for port in ([last] if last in PORTS else []) + list(PORTS):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(("127.0.0.1", port))
@@ -294,13 +302,15 @@ def start():
     if port is None:
         fail(f"Aucun port libre entre {PORTS.start} et {PORTS.stop - 1}.\nRedémarrez le PC puis relancez.")
 
+    PORT_FILE.write_text(str(port), encoding="utf-8")
     log("Démarrage de Mimosa Para…")
     try:
         setup_django(port)
         backup_if_new_version()
         daily_backup()
         from django.core.management import call_command
-        call_command("premier_demarrage", verbosity=0)
+        import io
+        call_command("premier_demarrage", verbosity=0, stdout=io.StringIO())
     except sqlite3.OperationalError as exc:
         fail("La base de données est occupée ou illisible.\n"
              "Fermez les autres fenêtres de Mimosa Para, attendez quelques secondes et relancez.", traceback.format_exc())
@@ -327,8 +337,9 @@ def start():
     desktop_shortcut()
 
     log(f"Mimosa Para est en marche : http://localhost:{port}/")
-    print("\n  Ne fermez pas cette fenêtre pendant l'utilisation.")
-    print("  Pour arrêter : « Arrêter l'application », ou fermez cette fenêtre.\n", flush=True)
+    if CONSOLE:
+        print("\n  Ne fermez pas cette fenêtre pendant l'utilisation.")
+        print("  Pour arrêter : « Arrêter l'application », ou fermez cette fenêtre.\n", flush=True)
     try:
         while not STOP_FLAG.exists():
             time.sleep(1)
@@ -514,8 +525,12 @@ def update(arg=None):
 
 if __name__ == "__main__":
     os.chdir(ROOT)
-    if sys.stdout is None:  # pythonw : pas de console
-        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if not CONSOLE:  # pythonw : pas de console ; les erreurs du serveur vont dans le journal
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8" if LOG.exists() else "utf-8-sig", buffering=1)
+        except OSError:
+            sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         if command == "--arreter":

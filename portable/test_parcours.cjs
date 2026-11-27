@@ -152,6 +152,17 @@ function check(cond, msg) {
     check(true, 'vendeuse : mot de passe changé à la première connexion')
     check(!(await page.locator('.navgroup:has-text("Administration")').count()), 'vendeuse : pas de menu Administration')
 
+    // La vendeuse ajoute un fournisseur
+    await goto('/fournisseurs')
+    await page.getByRole('button', { name: 'Ajouter un fournisseur' }).first().click()
+    await field('Raison sociale').fill('Sud Para Distribution')
+    await field('Téléphone').fill('74 555 120')
+    await field('Ville').fill('Sfax')
+    await page.getByRole('button', { name: 'Ajouter le fournisseur' }).click()
+    await page.waitForSelector('.supplier h2:has-text("Sud Para Distribution")')
+    await shot('42-vendeuse-fournisseur')
+    check(true, 'vendeuse : fournisseur « Sud Para Distribution » ajouté')
+
     // Réception fournisseur
     await goto('/receptions/nouveau')
     await field('Fournisseur').selectOption({ label: 'Carthage Santé Distribution' })

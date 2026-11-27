@@ -1,4 +1,7 @@
 const BASE = '/api'
+export const OFFLINE_MESSAGE =
+  'Mimosa Para ne répond plus (le programme a été arrêté). Double-cliquez sur « Mimosa Para » sur le Bureau, ' +
+  'puis cliquez à nouveau ici : ce que vous avez saisi est conservé.'
 
 function csrfToken() {
   return document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1] || ''
@@ -7,15 +10,23 @@ function csrfToken() {
 async function request(path, options = {}) {
   const method = options.method || 'GET'
   const isForm = options.body instanceof FormData
-  const res = await fetch(`${BASE}${path}`, {
-    ...options,
-    credentials: 'same-origin',
-    headers: {
-      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
-      ...(method !== 'GET' ? { 'X-CSRFToken': decodeURIComponent(csrfToken()) } : {}),
-    },
-    body: isForm ? options.body : options.body ? JSON.stringify(options.body) : undefined,
-  })
+  let res
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      ...options,
+      credentials: 'same-origin',
+      headers: {
+        ...(isForm ? {} : { 'Content-Type': 'application/json' }),
+        ...(method !== 'GET' ? { 'X-CSRFToken': decodeURIComponent(csrfToken()) } : {}),
+      },
+      body: isForm ? options.body : options.body ? JSON.stringify(options.body) : undefined,
+    })
+  } catch {
+    // Pas de réponse du tout (« Failed to fetch ») : le programme Mimosa Para est arrêté sur ce PC.
+    const err = new Error(OFFLINE_MESSAGE)
+    err.offline = true
+    throw err
+  }
   const data = res.status === 204 ? null : await res.json().catch(() => null)
   // Session expirée : l'application revient à l'écran de connexion.
   if ((res.status === 401 || res.status === 403) && !path.startsWith('/auth/')) {

@@ -862,7 +862,7 @@ button, a, input, select, label { touch-action: manipulation; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (max-width: 860px) { .skeleton__cards { grid-template-columns: 1fr; } .skeleton__cards i:nth-child(n+2) { display: none; } }
 
-.toasts { position: fixed; bottom: 20px; right: 20px; z-index: 60; display: flex; flex-direction: column; gap: 8px; }
+.toasts { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
 .toast {
   display: flex;
   align-items: center;
@@ -877,6 +877,8 @@ button, a, input, select, label { touch-action: manipulation; }
   animation: rise 400ms var(--ease-out);
 }
 .toast--danger { background: #8f2e24; }
+.toast { max-width: min(460px, calc(100vw - 40px)); line-height: 1.4; }
+.toast svg { flex: none; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1200px) {

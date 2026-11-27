@@ -37,7 +37,7 @@
     <div class="card"><h3>Se déconnecter</h3>
       <p>Icône <b>flèche</b> en haut à droite, en fin de service.</p></div>
     <div class="card wide warn"><h3>Un problème ?</h3>
-      <p>Lisez le message affiché (il dit ce qui ne va pas). L'application ne s'ouvre plus : prévenez l'administrateur. Ne fermez jamais la petite fenêtre noire « Mimosa Para » de la barre des tâches pendant la journée.</p></div>
+      <p>Lisez le message affiché (il dit ce qui ne va pas). « Mimosa Para ne répond plus » : double-cliquez sur <b>Mimosa Para</b> (Bureau) puis cliquez à nouveau sur le bouton, rien n'est perdu. Sinon, prévenez l'administrateur.</p></div>
   </div>
 </div>
 
@@ -51,10 +51,10 @@
     <li><span class="num">4</span><a href="#c4">Les clients</a><span class="pg">9</span></li>
     <li><span class="num">5</span><a href="#c5">Faire une vente et la facture</a><span class="pg">10</span></li>
     <li><span class="num">6</span><a href="#c6">Recevoir une livraison (bon de réception)</a><span class="pg">13</span></li>
-    <li><span class="num">7</span><a href="#c7">Prêter, emprunter, enregistrer un retour</a><span class="pg">15</span></li>
-    <li><span class="num">8</span><a href="#c8">L'historique des mouvements</a><span class="pg">18</span></li>
-    <li><span class="num">9</span><a href="#c9">Ce que la vendeuse ne peut pas faire</a><span class="pg">20</span></li>
-    <li><span class="num">10</span><a href="#c10">Problèmes fréquents</a><span class="pg">21</span></li>
+    <li><span class="num">7</span><a href="#c7">Prêter, emprunter, enregistrer un retour</a><span class="pg">16</span></li>
+    <li><span class="num">8</span><a href="#c8">L'historique des mouvements</a><span class="pg">19</span></li>
+    <li><span class="num">9</span><a href="#c9">Ce que la vendeuse ne peut pas faire</a><span class="pg">21</span></li>
+    <li><span class="num">10</span><a href="#c10">Problèmes fréquents</a><span class="pg">22</span></li>
   </ol>
 </nav>
 
@@ -188,6 +188,8 @@
     <li>Pas fini ? <b class="ui">Enregistrer le brouillon</b> et reprenez plus tard.</li>
     <li>Tout est juste : <b class="ui">Valider la réception</b>, puis <b class="ui">Oui, valider</b>.</li>
   </ol>
+  <div class="tip"><b>Nouveau fournisseur ?</b>S'il n'est pas dans la liste : menu <b class="ui">Fournisseurs</b>, <b class="ui">Ajouter un fournisseur</b>, remplissez la raison sociale (et le téléphone), puis <b class="ui">Ajouter le fournisseur</b>. Il apparaît ensuite dans le bon de réception et dans la fiche produit.</div>
+  <figure><img src="captures/42-vendeuse-fournisseur.png" alt=""><figcaption>La vendeuse vient d'ajouter un fournisseur.</figcaption></figure>
   <figure><img src="captures/10-reception-brouillon.png" alt=""><figcaption>Un bon de réception rempli : 4 produits, 84 unités.</figcaption></figure>
   <figure><img src="captures/11-reception-confirmation.png" alt=""><figcaption>La confirmation avant d'ajouter au stock.</figcaption></figure>
   <figure><img src="captures/12-reception-validee.png" alt=""><figcaption>Bon validé : « stock entré ». Il ne peut plus être modifié.</figcaption></figure>
@@ -251,7 +253,7 @@
     <tr><td>Annuler une facture</td><td>Demandez à l'administrateur ; les produits reviennent en stock.</td></tr>
     <tr><td>Ajuster le stock (casse, perte, inventaire)</td><td>Signalez le produit et la quantité à l'administrateur.</td></tr>
     <tr><td>Retirer un produit du catalogue</td><td>Demandez à l'administrateur.</td></tr>
-    <tr><td>Ajouter ou modifier un fournisseur</td><td>Vous pouvez consulter les fournisseurs (téléphone…).</td></tr>
+    <tr><td>Supprimer un fournisseur</td><td>Vous pouvez en ajouter et les modifier (menu <b>Fournisseurs</b>).</td></tr>
     <tr><td>Supprimer une parapharmacie partenaire</td><td>Vous pouvez en créer et les modifier.</td></tr>
     <tr><td>Voir les chiffres financiers (valeur du stock, marges, chiffre d'affaires)</td><td>Votre tableau de bord montre vos ventes et les alertes.</td></tr>
     <tr><td>Utilisateurs, Paramètres, Journal d'audit, sauvegardes</td><td>Ces menus n'apparaissent pas pour vous.</td></tr>
@@ -268,6 +270,7 @@
     <tr><td>« Stock insuffisant » pendant une vente</td><td>Le stock enregistré est plus petit que la quantité. Baissez la quantité. Si le produit est bien en rayon, prévenez l'administrateur (il faut une réception ou un ajustement).</td></tr>
     <tr><td>Un produit introuvable</td><td>Essayez une partie du nom, la marque ou le code-barres. Vérifiez le filtre (Tous / En stock…).</td></tr>
     <tr><td>La facture ne s'imprime pas</td><td>Vérifiez que l'imprimante est allumée. Sinon, <b>Télécharger le PDF</b> et imprimez-le plus tard.</td></tr>
+    <tr><td>« Mimosa Para ne répond plus (le programme a été arrêté) »</td><td>Double-cliquez sur <b>Mimosa Para</b> sur le Bureau, attendez quelques secondes, puis cliquez à nouveau sur le même bouton : ce que vous aviez saisi est toujours là.</td></tr>
     <tr><td>La page ne répond plus / écran blanc</td><td>Appuyez sur <b>F5</b> pour recharger. Si rien ne change, prévenez l'administrateur.</td></tr>
     <tr><td>« Page réservée à l'administrateur »</td><td>Normal : cette page n'est pas pour le compte vendeuse.</td></tr>
     <tr><td>Erreur dans un bon de réception validé</td><td>Il ne se modifie plus. Notez l'erreur et prévenez l'administrateur.</td></tr>

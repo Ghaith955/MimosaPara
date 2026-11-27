@@ -21,8 +21,9 @@ pendant l'utilisation, les dernières données peuvent être perdues.
 -----------
   1. Ouvrez le dossier « Mimosa Para ».
   2. Double-cliquez sur « Lancer l'application ».
-  3. L'application s'ouvre dans sa propre fenêtre (une petite fenêtre noire
-     « Mimosa Para » reste réduite dans la barre des tâches : ne la fermez pas).
+  3. L'application s'ouvre dans sa propre fenêtre après quelques secondes.
+     Le programme tourne en arrière-plan, sans fenêtre : fermer la fenêtre de
+     l'application ne l'arrête pas (un double-clic la rouvre).
 
 Première connexion :
   Identifiant : admin
@@ -38,8 +39,8 @@ est lancée depuis la clé USB.)
 
 3. ARRÊTER
 ----------
-  Double-cliquez sur « Arrêter l'application »,
-  ou fermez la fenêtre noire « Mimosa Para » dans la barre des tâches.
+  Double-cliquez sur « Arrêter l'application ».
+  (L'arrêt du PC arrête aussi le programme.)
   Pensez à arrêter l'application avant d'éteindre le PC ou de retirer la clé.
 
 
@@ -63,6 +64,11 @@ est lancée depuis la clé USB.)
   - Le pare-feu Windows ne devrait rien demander : l'application ne
     communique qu'avec ce PC. S'il pose une question, choisissez « Annuler » :
     cela n'empêche pas l'application de fonctionner.
+
+
+Message « Mimosa Para ne répond plus » : le programme a été arrêté.
+Double-cliquez sur « Mimosa Para » (Bureau), puis cliquez à nouveau sur le
+bouton : ce qui était saisi est conservé.
 
 
 6. METTRE À JOUR

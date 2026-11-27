@@ -91,7 +91,9 @@ export function ToastProvider({ children }) {
   const push = useCallback((message, tone = 'ok') => {
     const id = Math.random()
     setToasts((t) => [...t, { id, message, tone }])
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200)
+    // Les erreurs restent le temps d'être lues (environ 60 ms par caractère, 6 s au moins).
+    const duration = tone === 'ok' ? 3200 : Math.max(6000, String(message).length * 60)
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), duration)
   }, [])
   return (
     <ToastCtx.Provider value={push}>

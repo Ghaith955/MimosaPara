@@ -739,7 +739,6 @@ class RoleTests(TestCase):
             ("delete", f"/api/products/{self.p.id}/", None),
             ("post", f"/api/invoices/{inv['id']}/cancel/", None),
             ("delete", f"/api/categories/{self.p.category_id}/", None),
-            ("post", "/api/suppliers/", {"name": "Fournisseur"}),
         ]
         for method, url, body in cases:
             r = getattr(self.v, method)(url, body, format="json")
@@ -1019,6 +1018,15 @@ class CategoryTests(TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("contient 1 produit", r.data["detail"])
         self.assertEqual(self.a.delete(f"/api/categories/{cat['id']}/").status_code, 204)
+
+    def test_vendeuse_adds_and_edits_supplier_but_cannot_delete(self):
+        r = self.v.post("/api/suppliers/", {"name": "Atlas Dermo", "phone": "71 234 567", "lead_time_days": 2}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        sid = r.data["id"]
+        self.assertEqual(self.v.patch(f"/api/suppliers/{sid}/", {"city": "Sfax"}, format="json").data["city"], "Sfax")
+        self.assertEqual(self.v.patch(f"/api/products/{self.p.id}/", {"supplier": sid}, format="json").status_code, 200)
+        self.assertEqual(self.v.delete(f"/api/suppliers/{sid}/").status_code, 403)
+        self.assertTrue(Supplier.objects.filter(pk=sid).exists())
 
     def test_new_category_is_usable_for_a_product(self):
         cat = self.v.post("/api/categories/", {"name": "Parfums"}, format="json").data

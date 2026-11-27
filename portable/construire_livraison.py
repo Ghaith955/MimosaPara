@@ -132,15 +132,16 @@ def main():
 
 LAUNCHERS = {
     "Lancer l'application.cmd": r'''@echo off
-rem Mimosa Para : demarre le serveur (fenetre reduite) puis ouvre l'application.
+rem Mimosa Para : demarre le serveur (sans fenetre noire) puis ouvre l'application.
+rem Arret : "Arreter l'application" (ou arret du PC).
 cd /d "%~dp0"
-if not exist "app\python\python.exe" (
-  echo Fichier manquant : app\python\python.exe
+if not exist "app\python\pythonw.exe" (
+  echo Fichier manquant : app\python\pythonw.exe
   echo Recopiez le dossier Mimosa Para complet.
   pause
   exit /b 1
 )
-start "Mimosa Para - fermer cette fenetre arrete l'application" /min "app\python\python.exe" "app\lanceur.py"
+start "" "app\python\pythonw.exe" "app\lanceur.py"
 ''',
     "Arrêter l'application.cmd": r'''@echo off
 rem Mimosa Para : arret propre du serveur.
