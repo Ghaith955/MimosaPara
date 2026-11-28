@@ -165,7 +165,7 @@ function check(cond, msg) {
 
     // Réception fournisseur
     await goto('/receptions/nouveau')
-    await field('Fournisseur').selectOption({ label: 'Carthage Santé Distribution' })
+    await field('Fournisseur (facultatif)').selectOption({ label: 'Carthage Santé Distribution' })
     const delivered = [['Crème hydratante', 24, 'LC2401', 600], ['Fluide solaire', 18, 'SD0925', 400], ['Gel douche', 30, '', 720], ['Shampooing doux', 12, 'CP1188', 500]]
     for (const [name, qty, lot, days] of delivered) {
       await pick(name)

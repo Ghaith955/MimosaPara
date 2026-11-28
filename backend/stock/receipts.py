@@ -48,10 +48,8 @@ class ReceiptLineSerializer(serializers.ModelSerializer):
 
 
 class ReceiptSerializer(serializers.ModelSerializer):
-    supplier = serializers.PrimaryKeyRelatedField(queryset=Supplier.objects.all(),
-                                                  error_messages={"required": "Choisissez le fournisseur.",
-                                                                  "null": "Choisissez le fournisseur."})
-    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    supplier = serializers.PrimaryKeyRelatedField(queryset=Supplier.objects.all(), required=False, allow_null=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True, default=None)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     lines = ReceiptLineSerializer(many=True, allow_empty=False, error_messages={"empty": "Ajoutez au moins un produit."})
     created_by_name = serializers.SerializerMethodField()
@@ -103,13 +101,14 @@ def validate_receipt(receipt, user):
     lines = list(receipt.lines.select_related("product"))
     if not lines:
         raise ValidationError({"detail": "Ce bon n'a aucune ligne."})
+    who = receipt.supplier.name if receipt.supplier else "Sans fournisseur"
     for i, line in enumerate(lines):
         try:
             lot = receiving_lot(line.product, line.lot_number, line.expiry_date)
         except ValidationError as exc:
             raise ValidationError({"lines": [f"Ligne {i + 1} : {first_message(exc)}"], "line": i})
         put(line.product, line.quantity, type=StockMovement.SUPPLIER_DELIVERY, lot=lot, user=user, receipt=receipt,
-            unit_price=line.product.purchase_price, note=f"Bon {receipt.number} · {receipt.supplier.name}")
+            unit_price=line.product.purchase_price, note=f"Bon {receipt.number} · {who}")
         line.lot = lot
         line.save(update_fields=["lot"])
     receipt.status = Receipt.VALIDATED
@@ -117,9 +116,9 @@ def validate_receipt(receipt, user):
     receipt.validated_by = user
     receipt.save(update_fields=["status", "validated_at", "validated_by"])
     record(user, AuditLog.RECEIPT_VALIDATED, receipt, {
-        "status": [Receipt.DRAFT, Receipt.VALIDATED], "supplier": receipt.supplier.name,
+        "status": [Receipt.DRAFT, Receipt.VALIDATED], "supplier": who,
         "units": sum(line.quantity for line in lines), "lines": len(lines),
-    }, label=f"{receipt.number} · {receipt.supplier.name}")
+    }, label=f"{receipt.number} · {who}")
     return receipt
 
 

@@ -209,6 +209,17 @@ class ReceiptTests(LoggedIn):
         self.assertEqual(set(moves.values_list("type", flat=True)), {"SUPPLIER_DELIVERY"})
         self.assertTrue(all(m.user == self.user for m in moves))
 
+    def test_receipt_without_supplier_brings_stock_in(self):
+        r = self.api.post("/api/receipts/", {"lines": [{"product": self.p.id, "quantity": 7, "expiry_date": self.exp}]}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertIsNone(r.data["supplier"])
+        self.assertIsNone(r.data["supplier_name"])
+        self.assertEqual(self.api.post(f"/api/receipts/{r.data['id']}/validate/").status_code, 200)
+        self.assertEqual(self.p.lots.get().quantity, 7)
+        self.assertIn("Sans fournisseur", StockMovement.objects.get(receipt_id=r.data["id"]).note)
+        r = self.api.patch(f"/api/receipts/{r.data['id']}/", {"supplier": None}, format="json")
+        self.assertEqual(r.status_code, 400)  # bon validé : verrouillé
+
     def test_validated_receipt_is_locked(self):
         r = self.receipt([{"product": self.p.id, "quantity": 2, "expiry_date": self.exp}])
         url = f"/api/receipts/{r.data['id']}/"

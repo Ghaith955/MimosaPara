@@ -70,7 +70,7 @@ export default function Receipts() {
                   <tr key={r.id} className="row-link" onClick={() => navigate(`/receptions/${r.id}`)}>
                     <td><Link to={`/receptions/${r.id}`} className="invnum num" onClick={(e) => e.stopPropagation()}>{r.number}</Link></td>
                     <td className="nowrap">{date(r.date)}</td>
-                    <td>{r.supplier_name}</td>
+                    <td>{r.supplier_name || <span className="muted">Sans fournisseur</span>}</td>
                     <td className="right num">{n(r.line_count)}</td>
                     <td className="right num">{n(r.units)}</td>
                     <td><Badge tone={STATUS_TONE[r.status]}>{r.status_label}</Badge></td>
@@ -106,7 +106,7 @@ function ReceiptView({ receipt }) {
           <Link to="/receptions" className="textlink backlink"><ArrowLeft size={15} /> Réceptions</Link>
           <h1 className="num">{receipt.number}</h1>
           <p className="pagehead__sub">
-            {receipt.supplier_name} · livré le {date(receipt.date)} · validé le {dateTime(receipt.validated_at)}
+            {receipt.supplier_name || 'Sans fournisseur'} · livré le {date(receipt.date)} · validé le {dateTime(receipt.validated_at)}
             {receipt.validated_by_name ? ` par ${receipt.validated_by_name}` : ''}
           </p>
         </div>
@@ -268,9 +268,9 @@ function ReceiptEditor({ receipt, onSaved }) {
         </article>
 
         <aside className="card invoice-summary">
-          <Field label="Fournisseur" error={errors.supplier?.[0]}>
-            <select required value={head.supplier} onChange={(e) => setHead((h) => ({ ...h, supplier: e.target.value }))}>
-              <option value="" disabled>Choisir…</option>
+          <Field label="Fournisseur (facultatif)" error={errors.supplier?.[0]}>
+            <select value={head.supplier} onChange={(e) => setHead((h) => ({ ...h, supplier: e.target.value }))}>
+              <option value="">Sans fournisseur</option>
               {suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>

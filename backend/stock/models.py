@@ -320,7 +320,7 @@ class Receipt(models.Model):
     STATUSES = [(DRAFT, "Brouillon"), (VALIDATED, "Validé")]
 
     number = models.CharField(max_length=20, unique=True, editable=False)
-    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="receipts")
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="receipts", null=True, blank=True)
     date = models.DateField(default=timezone.localdate)
     status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT)
     note = models.CharField(max_length=200, blank=True)
