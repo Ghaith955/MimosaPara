@@ -4,13 +4,14 @@ services:
     name: mimosapara
     runtime: docker
     plan: free
-    healthCheckPath: /
     dockerCommand: sh -c "python manage.py migrate --noinput && python manage.py seed; sh entrypoint.sh"
     envVars:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_DEBUG
         value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: "*"
       - key: DJANGO_HTTPS
         value: "True"
       - key: PARASTOCK_ADMIN_PASSWORD
