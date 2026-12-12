@@ -4,7 +4,6 @@ services:
     name: mimosapara
     runtime: docker
     plan: free
-    dockerCommand: sh -c "python manage.py migrate --noinput && python manage.py seed; sh entrypoint.sh"
     envVars:
       - key: DJANGO_SECRET_KEY
         generateValue: true
