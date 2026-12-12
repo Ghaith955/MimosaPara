@@ -1,0 +1,27 @@
+# Déploiement Render en un clic : une image Docker (API + interface) et une base PostgreSQL.
+services:
+  - type: web
+    name: mimosapara
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    dockerCommand: sh -c "python manage.py migrate --noinput && python manage.py seed; sh entrypoint.sh"
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_HTTPS
+        value: "True"
+      - key: PARASTOCK_ADMIN_PASSWORD
+        generateValue: true
+      - key: PARASTOCK_VENDEUSE_PASSWORD
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mimosapara-db
+          property: connectionString
+
+databases:
+  - name: mimosapara-db
+    plan: free
