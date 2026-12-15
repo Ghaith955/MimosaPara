@@ -246,7 +246,7 @@ export function NewInvoice() {
 }
 
 /** Choix du client : recherche dans les fiches, création sur place, ou client de comptoir (aucun). */
-function ClientPicker({ value, onChange }) {
+export function ClientPicker({ value, onChange }) {
   const [q, setQ] = useState('')
   const [creating, setCreating] = useState(false)
   const { data: found } = useFetch(() => (q.trim() ? api.clients({ q: q.trim(), limit: 6 }) : Promise.resolve([])), [q])

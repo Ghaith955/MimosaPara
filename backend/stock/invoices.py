@@ -84,6 +84,42 @@ def cancel_invoice(invoice, user=None):
     return invoice
 
 
+class InvoiceUpdateSerializer(serializers.Serializer):
+    """Correction par l'admin de l'en-tête d'une facture émise : client et note.
+    Les lignes, les prix et le numéro ne bougent pas (le stock et le total restent ceux de la vente)."""
+
+    client = serializers.PrimaryKeyRelatedField(queryset=Client.objects.all(), required=False, allow_null=True,
+                                                error_messages={"does_not_exist": "Ce client n'existe plus."})
+    note = serializers.CharField(max_length=200, required=False, allow_blank=True,
+                                 error_messages={"max_length": "200 caractères au plus."})
+
+
+def client_label(client):
+    return f"{client.number} · {client.full_name}" if client else "Sans client"
+
+
+@transaction.atomic
+def update_invoice(invoice, data, user=None):
+    invoice = Invoice.objects.select_for_update().select_related("client").get(pk=invoice.pk)
+    if invoice.cancelled_at:
+        raise ValidationError({"detail": "Une facture annulée ne se modifie plus."})
+    changes, fields = {}, []
+    if "client" in data and data["client"] != invoice.client:
+        changes["client"] = [client_label(invoice.client), client_label(data["client"])]
+        invoice.client = data["client"]
+        fields.append("client")
+    if "note" in data:
+        note = " ".join(data["note"].split())
+        if note != invoice.note:
+            changes["note"] = [invoice.note, note]
+            invoice.note = note
+            fields.append("note")
+    if fields:
+        invoice.save(update_fields=fields)
+        record(user, AuditLog.INVOICE_CHANGED, invoice, changes)
+    return invoice
+
+
 def invoice_totals(invoice):
     return tax_breakdown((line.total, line.tva_rate) for line in invoice.lines.all())
 

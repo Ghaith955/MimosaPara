@@ -6,7 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.static import serve
 from rest_framework.routers import DefaultRouter
 
-from stock import audit, auth_views, clients, company, loans, receipts, users, views
+from stock import audit, auth_views, clients, company, loans, receipts, revenue, supplier_invoices, users, views
 
 router = DefaultRouter()
 router.register("categories", views.CategoryViewSet, basename="category")
@@ -18,6 +18,7 @@ router.register("invoices", views.InvoiceViewSet, basename="invoice")
 router.register("clients", clients.ClientViewSet, basename="client")
 router.register("users", users.UserViewSet, basename="user")
 router.register("receipts", receipts.ReceiptViewSet, basename="receipt")
+router.register("supplier-invoices", supplier_invoices.SupplierInvoiceViewSet, basename="supplier-invoice")
 router.register("partners", loans.PartnerViewSet, basename="partner")
 router.register("loans", loans.LoanViewSet, basename="loan")
 router.register("audit", audit.AuditLogViewSet, basename="audit")
@@ -33,6 +34,8 @@ urlpatterns = [
     path("api/auth/logout/", auth_views.logout_view),
     path("api/auth/password/", auth_views.change_password),
     path("api/dashboard/", views.dashboard),
+    path("api/revenue/", revenue.revenue),
+    path("api/revenue/export/", revenue.revenue_export),
     path("api/settings/", company.company_settings),
     path("api/", include(router.urls)),
 ]

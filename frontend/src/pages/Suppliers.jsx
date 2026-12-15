@@ -34,7 +34,7 @@ export default function Suppliers() {
           {data.map((s) => (
             <article key={s.id} className="card supplier">
               <header>
-                <h2>{s.name}</h2>
+                <h2>{s.code && <span className="supplier__code">{s.code}</span>}{s.name}</h2>
                 <span className="supplier__count">{s.product_count} produit{s.product_count > 1 ? 's' : ''}</span>
               </header>
               <ul>
@@ -57,7 +57,7 @@ export default function Suppliers() {
 
 function SupplierEditor({ supplier, onClose, onSaved }) {
   const toast = useToast()
-  const [form, setForm] = useState({ name: '', contact_name: '', phone: '', email: '', city: '', lead_time_days: 3, ...supplier })
+  const [form, setForm] = useState({ code: '', name: '', contact_name: '', phone: '', email: '', city: '', lead_time_days: 3, ...supplier })
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
@@ -95,7 +95,10 @@ function SupplierEditor({ supplier, onClose, onSaved }) {
       }
     >
       <form id="sup-form" className="form" onSubmit={save} autoComplete="off">
-        <Field label="Raison sociale" error={err('name')} span={2}><input required value={form.name} onChange={set('name')} /></Field>
+        <Field label="Code" error={err('code')} hint="Court, ex. CNP : se tape à la saisie des réceptions">
+          <input className="recv__code" value={form.code || ''} maxLength={12} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} spellCheck={false} />
+        </Field>
+        <Field label="Raison sociale" error={err('name')}><input required value={form.name} onChange={set('name')} /></Field>
         <Field label="Contact" error={err('contact_name')}><input value={form.contact_name} onChange={set('contact_name')} /></Field>
         <Field label="Téléphone" error={err('phone')}><input type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} placeholder="Ex. 71 234 567…" /></Field>
         <Field label="E-mail" error={err('email')}><input type="email" spellCheck={false} value={form.email} onChange={set('email')} /></Field>

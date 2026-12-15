@@ -211,9 +211,9 @@ export default function Dashboard({ onNewMovement }) {
                           </span>
                         </Link>
                       </td>
-                      <td className="nowrap">{a.issue}</td>
+                      <td>{a.issue}</td>
                       <td><Badge tone={PRIORITY[a.priority][0]}>{PRIORITY[a.priority][1]}</Badge></td>
-                      <td className="right muted num nowrap">{a.detail}</td>
+                      <td className="right muted num wrapok">{a.detail}</td>
                     </tr>
                   ))}
                 </tbody>

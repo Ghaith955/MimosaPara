@@ -14,6 +14,7 @@ import {
   Handshake,
   Building2,
   ScrollText,
+  FileSpreadsheet,
   CalendarClock,
   Truck,
   Search,
@@ -22,6 +23,7 @@ import {
   ExternalLink,
   LogOut,
   KeyRound,
+  Wallet,
 } from 'lucide-react'
 
 const NAV = [
@@ -39,6 +41,8 @@ const NAV = [
 
 // Pages de l'admin : absentes du menu de la vendeuse (et gardées par RequireAdmin côté routes).
 const ADMIN_NAV = [
+  { to: '/recettes', label: 'Recettes', icon: Wallet },
+  { to: '/factures-fournisseurs', label: 'Factures fournisseurs', icon: FileSpreadsheet },
   { to: '/utilisateurs', label: 'Utilisateurs', icon: UserCog },
   { to: '/parametres', label: 'Paramètres', icon: Settings2 },
   { to: '/journal', label: 'Journal d’audit', icon: ScrollText },

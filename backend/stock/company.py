@@ -18,9 +18,16 @@ class CompanySettingsSerializer(serializers.ModelSerializer):
         error_messages={"min_value": "Entre 1 et 365 jours.", "max_value": "Entre 1 et 365 jours."},
     )
 
+    timbre_fiscal = serializers.DecimalField(
+        max_digits=6, decimal_places=3, min_value=0, max_value=100, required=False,
+        error_messages={"min_value": "Le timbre ne peut pas être négatif.", "max_value": "Montant trop élevé.",
+                        "invalid": "Montant invalide (ex. 1,000)."},
+    )
+
     class Meta:
         model = CompanySettings
-        fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "show_tva", "updated_at"]
+        fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "show_tva", "timbre_fiscal",
+                  "updated_at"]
         read_only_fields = ["updated_at"]
         extra_kwargs = {"name": {"error_messages": {"blank": "Indiquez le nom de la société."}}}
 
@@ -40,7 +47,7 @@ def company_settings(request):
         return Response(CompanySettingsSerializer(obj).data)
     ser = CompanySettingsSerializer(obj, data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
-    fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "show_tva"]
+    fields = ["name", "address", "phone", "matricule_fiscal", "loan_alert_days", "show_tva", "timbre_fiscal"]
     before = {f: getattr(obj, f) for f in fields}
     with transaction.atomic():
         ser.save()

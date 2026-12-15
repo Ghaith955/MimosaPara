@@ -30,6 +30,7 @@ export default function Settings() {
         matricule_fiscal: form.matricule_fiscal,
         loan_alert_days: Number(form.loan_alert_days),
         show_tva: form.show_tva,
+        timbre_fiscal: form.timbre_fiscal,
       })
       setForm(saved)
       toast('Paramètres enregistrés')
@@ -78,6 +79,11 @@ export default function Settings() {
               <small className="muted">Décoché : seulement les prix et le total TTC (ni colonne TVA, ni total HT, ni TVA dans le QR code).</small>
             </span>
           </label>
+
+          <h2 className="settings__title field--span2">Factures fournisseurs</h2>
+          <Field label="Timbre fiscal (DT)" error={err('timbre_fiscal')} hint="Ajouté à chaque facture fournisseur, jamais aux bons de livraison. À mettre à jour si la loi de finances change.">
+            <input type="number" min="0" step="0.001" inputMode="decimal" value={form.timbre_fiscal} onChange={set('timbre_fiscal')} />
+          </Field>
 
           <h2 className="settings__title field--span2">Prêts entre parapharmacies</h2>
           <Field label="Alerte après (jours)" error={err('loan_alert_days')} hint="Un prêt ou emprunt ouvert plus longtemps est signalé">

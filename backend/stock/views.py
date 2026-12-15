@@ -9,12 +9,13 @@ from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, api_view
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .invoices import InvoiceCreateSerializer, InvoiceSerializer, cancel_invoice, create_invoice
+from .company import company_block
+from .invoices import InvoiceCreateSerializer, InvoiceSerializer, InvoiceUpdateSerializer, cancel_invoice, create_invoice, update_invoice
 from .models import AuditLog, Category, Invoice, Lot, PartnerParapharmacy, Product, StockMovement, Supplier
 from .audit import record
 from .images import normalize_product_image
@@ -160,6 +161,33 @@ def date_param(value, name):
         raise ValidationError({name: "Date attendue au format AAAA-MM-JJ."})
 
 
+# Entrée = le stock augmente (réception, retour, emprunt, ajustement +) ; sortie = il diminue (vente, prêt, ajustement −).
+DIRECTIONS = {
+    "entree": Q(type__in=StockMovement.INCOMING) | Q(type=StockMovement.ADJUSTMENT, quantity__gt=0),
+    "sortie": Q(type__in=StockMovement.OUTGOING) | Q(type=StockMovement.ADJUSTMENT, quantity__lte=0),
+}
+REPORT_MAX_ROWS = 5000
+
+
+def _report_side(qs, direction):
+    """Lignes et totaux d'un côté du bon (entrées ou sorties) : quantité en valeur absolue, montant = quantité × prix."""
+    rows, units, amount = [], 0, Decimal("0")
+    for mv in qs.filter(DIRECTIONS[direction])[: REPORT_MAX_ROWS + 1]:
+        if len(rows) == REPORT_MAX_ROWS:
+            return {"rows": rows, "units": units, "amount": amount, "truncated": True}
+        qty = abs(mv.signed_quantity)
+        total = (mv.unit_price * qty).quantize(Decimal("0.001"))
+        doc = mv.invoice or mv.receipt or mv.loan
+        rows.append({
+            "date": timezone.localtime(mv.created_at).isoformat(), "product": mv.product.name,
+            "brand": mv.product.brand, "type_label": mv.get_type_display(), "quantity": qty,
+            "unit_price": mv.unit_price, "amount": total, "document": doc.number if doc else "",
+        })
+        units += qty
+        amount += total
+    return {"rows": rows, "units": units, "amount": amount, "truncated": False}
+
+
 class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """Registre des mouvements : lecture et export CSV pour tous, ajustements pour l'admin.
 
@@ -183,6 +211,10 @@ class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             if not set(types) <= known:
                 raise ValidationError({"type": "Type de mouvement inconnu."})
             qs = qs.filter(type__in=types)
+        if d := p.get("direction"):
+            if d not in DIRECTIONS:
+                raise ValidationError({"direction": "Choisissez « entree » ou « sortie »."})
+            qs = qs.filter(DIRECTIONS[d])
         for param, field in (("product", "product_id"), ("partner", "partner_id"), ("user", "user_id")):
             if value := p.get(param):
                 qs = qs.filter(**{field: int_param(value, param, 1, 2**31)})
@@ -215,6 +247,25 @@ class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         })
 
     @action(detail=False)
+    def report(self, request):
+        """Données du bon de réception d'une période : entrées d'un côté, sorties de l'autre, avec leurs totaux."""
+        p = request.query_params
+        start, end = date_param(p.get("date_from", ""), "date_from"), date_param(p.get("date_to", ""), "date_to")
+        if start > end:
+            raise ValidationError({"date_to": "La date de fin doit être après la date de début."})
+        qs = (StockMovement.objects.select_related("product", "invoice", "receipt", "loan")
+              .filter(created_at__date__gte=start, created_at__date__lte=end).order_by("created_at", "id"))
+        entries, exits = _report_side(qs, "entree"), _report_side(qs, "sortie")
+        side = lambda s: {"lines": len(s["rows"]), "units": s["units"], "amount": s["amount"]}  # noqa: E731
+        return Response({
+            "date_from": start, "date_to": end, "generated_at": timezone.localtime().isoformat(),
+            "company": company_block(),
+            "entries": entries["rows"], "exits": exits["rows"],
+            "totals": {"entries": side(entries), "exits": side(exits)},
+            "truncated": entries["truncated"] or exits["truncated"],
+        })
+
+    @action(detail=False)
     def export(self, request):
         """CSV pour Excel (séparateur « ; », décimales à virgule, UTF-8 avec BOM), mêmes filtres que la liste."""
         response = HttpResponse(content_type="text/csv; charset=utf-8")
@@ -236,7 +287,8 @@ class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
 
 class InvoiceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    """Factures : création et annulation seulement, une facture émise ne se modifie pas."""
+    """Factures : création pour tous ; annulation et correction de l'en-tête (client, note) pour l'admin.
+    Les lignes d'une facture émise ne se modifient jamais."""
 
     serializer_class = InvoiceSerializer
 
@@ -258,6 +310,14 @@ class InvoiceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         ser.is_valid(raise_exception=True)
         invoice = create_invoice(ser.validated_data, user=request.user)
         return Response(InvoiceSerializer(self.get_queryset().get(pk=invoice.pk)).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None):
+        if not IsAdmin().has_permission(request, self):
+            raise PermissionDenied("Seul l'administrateur peut modifier une facture.")
+        ser = InvoiceUpdateSerializer(data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        update_invoice(self.get_object(), ser.validated_data, user=request.user)
+        return Response(InvoiceSerializer(self.get_queryset().get(pk=pk), context={"detail": True}).data)
 
     @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, IsAdmin])
     def cancel(self, request, pk=None):

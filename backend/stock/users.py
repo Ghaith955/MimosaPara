@@ -24,11 +24,15 @@ class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False,
                                      style={"input_type": "password"})
+    # Code court tapé sur les réceptions (« Code opérateur ») ; unique, sans tenir compte des majuscules.
+    operator_code = serializers.RegexField(
+        r"^[A-Za-z0-9]{0,10}$", required=False, allow_blank=True, source="profile.operator_code",
+        error_messages={"invalid": "Lettres et chiffres seulement, 10 au plus."})
 
     class Meta:
         model = User
         fields = ["id", "username", "first_name", "last_name", "full_name", "role", "role_label",
-                  "is_active", "last_login", "date_joined", "password"]
+                  "is_active", "last_login", "date_joined", "password", "operator_code"]
         read_only_fields = ["last_login", "date_joined"]
 
     def get_role_label(self, obj):
@@ -40,7 +44,25 @@ class UserSerializer(serializers.ModelSerializer):
     def to_representation(self, obj):
         data = super().to_representation(obj)
         data["role"] = ADMIN if obj.is_superuser else VENDEUSE
+        profile = UserProfile.objects.filter(user=obj).first()
+        data["operator_code"] = profile.operator_code if profile else ""
         return data
+
+    def validate_operator_code(self, code):
+        code = code.strip().upper()
+        if code:
+            taken = UserProfile.objects.filter(operator_code__iexact=code)
+            if self.instance is not None:
+                taken = taken.exclude(user=self.instance)
+            if taken.exists():
+                raise serializers.ValidationError(f"Le code {code} est déjà pris par un autre compte.")
+        return code
+
+    @staticmethod
+    def _save_code(user, validated):
+        code = validated.pop("profile", {}).get("operator_code")
+        if code is not None:
+            UserProfile.objects.update_or_create(user=user, defaults={"operator_code": code})
 
     def validate(self, attrs):
         password = attrs.get("password")
@@ -81,11 +103,12 @@ class UserSerializer(serializers.ModelSerializer):
     def create(self, validated):
         role = validated.pop("role")
         password = validated.pop("password")
+        code = validated.pop("profile", {}).get("operator_code", "")
         user = User(**validated)
         self._apply_role(user, role)
         user.set_password(password)
         user.save()
-        UserProfile.objects.update_or_create(user=user, defaults={"must_change_password": True})
+        UserProfile.objects.update_or_create(user=user, defaults={"must_change_password": True, "operator_code": code})
         record(self.context["request"].user, AuditLog.USER_CREATED, user,
                {"role": [None, role], "is_active": [None, user.is_active]}, label=user.username)
         return user
@@ -94,6 +117,7 @@ class UserSerializer(serializers.ModelSerializer):
     def update(self, user, validated):
         before = self._snapshot(user)
         password = validated.pop("password", None)
+        self._save_code(user, validated)
         if "role" in validated:
             self._apply_role(user, validated.pop("role"))
         for key, value in validated.items():

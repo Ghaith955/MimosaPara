@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDownToLine, ArrowUpFromLine, Download, Handshake, History, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Download, FileText, Handshake, History, SlidersHorizontal, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { n, price, dateTime } from '../lib/format'
 import { documentPath } from '../lib/stock'
-import { Empty, ErrorState, Loader, useFetch } from '../components/ui'
+import { activePreset, PERIOD_PRESETS, presetRange } from '../lib/period'
+import { Empty, ErrorState, Loader, useFetch, useToast } from '../components/ui'
 import { useUser } from '../lib/user'
 
-const EMPTY_FILTERS = { date_from: '', date_to: '', type: '', product: '', partner: '', user: '', q: '' }
+const EMPTY_FILTERS = { date_from: '', date_to: '', direction: '', type: '', product: '', partner: '', user: '', q: '' }
+const DIRECTIONS = [['', 'Tous'], ['entree', 'Entrées'], ['sortie', 'Sorties']]
 
 function rowKind(m) {
   if (m.type === 'ADJUSTMENT') return { tone: 'adjust', Icon: SlidersHorizontal }
@@ -21,8 +23,32 @@ export default function Movements({ onNewMovement, refreshKey }) {
   const { data: facets } = useFetch(api.movementFacets)
   const { data: products } = useFetch(() => api.products(), [])
   const { data, loading, error, reload } = useFetch(() => api.movements({ ...filters, limit: 300 }), [filters, refreshKey])
+  const toast = useToast()
+  const [pdfBusy, setPdfBusy] = useState(false)
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
   const active = Object.values(filters).some(Boolean)
+  const preset = activePreset(filters.date_from, filters.date_to)
+
+  // Bon de réception de la période choisie : une seule date remplie = ce jour-là.
+  async function downloadReport() {
+    const from = filters.date_from || filters.date_to
+    const to = filters.date_to || filters.date_from
+    if (!from) return toast('Choisissez une période (aujourd’hui, semaine, mois ou deux dates) pour le bon.', 'danger')
+    setPdfBusy(true)
+    try {
+      const [report, { buildPeriodPdf, periodPdfName }] = await Promise.all([
+        api.movementReport({ date_from: from, date_to: to }),
+        import('../lib/periodPdf'),
+      ])
+      const pdf = await buildPeriodPdf(report)
+      pdf.save(periodPdfName(report))
+      toast('Bon de réception téléchargé')
+    } catch (er) {
+      toast(er.message, 'danger')
+    } finally {
+      setPdfBusy(false)
+    }
+  }
 
   // Regroupe par jour pour une lecture façon registre
   const days = useMemo(() => {
@@ -43,6 +69,9 @@ export default function Movements({ onNewMovement, refreshKey }) {
           <p className="pagehead__sub">Registre complet : réceptions, ventes, prêts, retours et ajustements</p>
         </div>
         <div className="pagehead__actions">
+          <button className="btn" onClick={downloadReport} disabled={pdfBusy}>
+            <FileText size={17} /> {pdfBusy ? 'Création du bon…' : 'Bon de réception (PDF)'}
+          </button>
           <a className="btn" href={api.movementsExportUrl(filters)} download>
             <Download size={17} /> Exporter en CSV
           </a>
@@ -53,6 +82,23 @@ export default function Movements({ onNewMovement, refreshKey }) {
           )}
         </div>
       </header>
+
+      <div className="movebar">
+        <div className="segmented" role="tablist" aria-label="Entrées ou sorties">
+          {DIRECTIONS.map(([key, label]) => (
+            <button key={key} role="tab" aria-selected={filters.direction === key} className={filters.direction === key ? 'is-on' : ''}
+              onClick={() => setFilters((f) => ({ ...f, direction: key }))}>{label}</button>
+          ))}
+        </div>
+        <div className="segmented" role="group" aria-label="Période rapide">
+          {PERIOD_PRESETS.map((p) => (
+            <button key={p.key} aria-pressed={preset === p.key} className={preset === p.key ? 'is-on' : ''}
+              onClick={() => setFilters((f) => (preset === p.key ? { ...f, date_from: '', date_to: '' } : { ...f, ...presetRange(p.key) }))}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="card filters" role="search" aria-label="Filtrer les mouvements">
         <label className="filter">
@@ -131,7 +177,7 @@ export default function Movements({ onNewMovement, refreshKey }) {
                         <small>{details}{m.note ? ` · ${m.note}` : ''}</small>
                       </span>
                       <span className="ledger__reason">
-                        {m.type_label}
+                        <b className={`dir dir--${m.direction}`}>{m.direction === 'entree' ? 'Entrée' : 'Sortie'}</b> · {m.type_label}
                         {m.reason_label ? ` · ${m.reason_label}` : ''}
                         {path && <> · <Link to={path} className="textlink">{m.document.number}</Link></>}
                       </span>

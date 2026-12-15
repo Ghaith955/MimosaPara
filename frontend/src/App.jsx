@@ -18,6 +18,8 @@ import Partners from './pages/Partners'
 import Settings from './pages/Settings'
 import Users from './pages/Users'
 import Audit from './pages/Audit'
+import Revenue from './pages/Revenue'
+import SupplierInvoices, { NewSupplierInvoice, SupplierInvoiceView } from './pages/SupplierInvoices'
 import { RequireAdmin } from './components/auth'
 import { UserContext } from './lib/user'
 import Login from './pages/Login'
@@ -76,9 +78,13 @@ export default function App() {
               <Route path="prets/nouveau" element={<NewLoan />} />
               <Route path="prets/:id" element={<LoanView />} />
               <Route path="partenaires" element={<Partners />} />
+              <Route path="factures-fournisseurs" element={<RequireAdmin><SupplierInvoices /></RequireAdmin>} />
+              <Route path="factures-fournisseurs/nouvelle" element={<RequireAdmin><NewSupplierInvoice /></RequireAdmin>} />
+              <Route path="factures-fournisseurs/:id" element={<RequireAdmin><SupplierInvoiceView /></RequireAdmin>} />
               <Route path="parametres" element={<RequireAdmin><Settings /></RequireAdmin>} />
               <Route path="utilisateurs" element={<RequireAdmin><Users /></RequireAdmin>} />
               <Route path="journal" element={<RequireAdmin><Audit /></RequireAdmin>} />
+              <Route path="recettes" element={<RequireAdmin><Revenue /></RequireAdmin>} />
             </Route>
           </Routes>
         </BrowserRouter>

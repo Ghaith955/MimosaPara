@@ -6,7 +6,10 @@ from rest_framework.exceptions import PermissionDenied
 from .audit import record
 from .models import AuditLog, Category, Lot, PriceHistory, Product, StockMovement, Supplier
 from .permissions import is_admin
+from .pricing import sale_price_for
 
+MARGE_ERROR = "La marge de vente doit être un nombre entre 0 et 200 %."
+MARGE_RANGE_ERROR = MARGE_ERROR.replace("%", "%%")  # min_value/max_value passent par un « % » de formatage de DRF
 
 CATEGORY_COLORS = ["#1F7A4D", "#E0A526", "#3E7CB1", "#D78BA6", "#8A6BBE", "#C8673B", "#4BA3A0", "#7A8B3C", "#B8545B"]
 
@@ -54,7 +57,17 @@ class SupplierSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Supplier
-        fields = ["id", "name", "contact_name", "phone", "email", "city", "lead_time_days", "product_count"]
+        fields = ["id", "code", "name", "contact_name", "phone", "email", "city", "lead_time_days", "product_count"]
+
+    def validate_code(self, code):
+        code = code.strip().upper()
+        if code:
+            taken = Supplier.objects.filter(code__iexact=code)
+            if self.instance is not None:
+                taken = taken.exclude(pk=self.instance.pk)
+            if taken.exists():
+                raise serializers.ValidationError(f"Le code {code} est déjà utilisé par un autre fournisseur.")
+        return code
 
 
 class LotSerializer(serializers.ModelSerializer):
@@ -92,6 +105,14 @@ class ProductSerializer(serializers.ModelSerializer):
                         "max_decimal_places": "Deux chiffres après la virgule au maximum (ex. 5,5 ou 18,75).",
                         "invalid": "Taux de TVA invalide : un nombre comme 19 ou 5,5."},
     )
+    # Marge de vente (en % du prix d'achat) saisie dans la fiche : elle fixe le prix de vente si celui-ci n'est pas
+    # envoyé. Réglable à chaque produit, jamais mémorisée ; seul le prix de vente est stocké.
+    marge_vente = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=0, max_value=200, required=False, write_only=True,
+        error_messages={"min_value": MARGE_RANGE_ERROR, "max_value": MARGE_RANGE_ERROR, "invalid": MARGE_ERROR,
+                        "null": MARGE_ERROR, "max_digits": MARGE_ERROR, "max_whole_digits": MARGE_ERROR,
+                        "max_decimal_places": "Deux chiffres après la virgule au maximum (ex. 32,5)."},
+    )
     quantity = serializers.IntegerField(read_only=True)
     status = serializers.CharField(read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
@@ -105,7 +126,7 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             "id", "name", "brand", "description", "barcode", "category", "category_name", "category_color",
-            "supplier", "supplier_name", "purchase_price", "sale_price", "tva_rate", "min_stock", "max_stock",
+            "supplier", "supplier_name", "purchase_price", "marge_vente", "sale_price", "tva_rate", "min_stock", "max_stock",
             "location", "image", "is_active", "quantity", "status", "next_expiry", "lots", "created_at",
         ]
 
@@ -124,6 +145,12 @@ class ProductSerializer(serializers.ModelSerializer):
         hi = attrs.get("max_stock", getattr(self.instance, "max_stock", 0))
         if hi and lo > hi:
             raise serializers.ValidationError({"max_stock": "Le stock maximum doit être supérieur au stock minimum."})
+        # Marge saisie sans prix de vente : le prix se calcule (prix d'achat × (1 + marge/100)). Aucune marge n'est
+        # mémorisée : elle se choisit à chaque produit, le prix de vente envoyé reste prioritaire.
+        marge = attrs.pop("marge_vente", None)
+        buy = attrs.get("purchase_price", getattr(self.instance, "purchase_price", None))
+        if marge is not None and buy and "sale_price" not in attrs:
+            attrs["sale_price"] = sale_price_for(buy, marge)
         request = self.context.get("request")
         if request and not is_admin(request.user):
             for field, label in self.ADMIN_FIELDS.items():
@@ -170,6 +197,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
     type_label = serializers.CharField(source="get_type_display", read_only=True)
     reason_label = serializers.CharField(source="get_reason_display", read_only=True)
     quantity = serializers.IntegerField(source="signed_quantity", read_only=True)
+    direction = serializers.CharField(read_only=True)
     partner_name = serializers.CharField(source="partner.name", read_only=True, default=None)
     user_name = serializers.SerializerMethodField()
     document = serializers.SerializerMethodField()
@@ -178,8 +206,8 @@ class StockMovementSerializer(serializers.ModelSerializer):
         model = StockMovement
         fields = [
             "id", "product", "product_name", "product_brand", "product_barcode", "lot", "lot_label",
-            "type", "type_label", "reason", "reason_label", "quantity", "unit_price", "note", "created_at",
-            "partner", "partner_name", "user_name", "document",
+            "type", "type_label", "direction", "reason", "reason_label", "quantity", "unit_price", "note",
+            "created_at", "partner", "partner_name", "user_name", "document",
         ]
 
     def get_user_name(self, obj):

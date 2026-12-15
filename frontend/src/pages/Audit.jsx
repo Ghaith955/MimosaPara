@@ -16,6 +16,7 @@ const ACTIONS = [
   ['invoice_cancelled', 'Facture annulée'],
   ['product_archived', 'Produit archivé'],
   ['category_changed', 'Catégorie ajoutée ou modifiée'],
+  ['supplier_invoice', 'Facture fournisseur'],
 ]
 
 // Noms lisibles des champs enregistrés dans le journal
@@ -25,6 +26,8 @@ const FIELDS = {
   products: 'Produits', returned: 'Rendus', role: 'Rôle', is_active: 'Actif', first_name: 'Prénom', last_name: 'Nom',
   password: 'Mot de passe', name: 'Nom', address: 'Adresse', phone: 'Téléphone', matricule_fiscal: 'Matricule fiscal',
   loan_alert_days: 'Alerte prêts (jours)', total_ttc: 'Total TTC',
+  paper_total: 'Net à payer du papier', client: 'Client', computed_total: 'Total calculé (TTC)', gap: 'Écart', receipts: 'Bons de livraison',
+  doc_type: 'Type', timbre_fiscal: 'Timbre fiscal',
 }
 const VALUES = {
   DRAFT: 'Brouillon', VALIDATED: 'Validé', OPEN: 'En cours', PARTIALLY_RETURNED: 'Rendu en partie', CLOSED: 'Soldé',

@@ -107,10 +107,10 @@ export default function Products({ onNewMovement, refreshKey }) {
               <thead>
                 <tr>
                   <th>Produit</th>
-                  <th>Catégorie</th>
-                  <th>Niveau de stock</th>
+                  <th className="col-cat">Catégorie</th>
+                  <th className="col-level">Niveau de stock</th>
                   <th className="right">Qté</th>
-                  <th>Prochaine péremption</th>
+                  <th className="col-exp">Prochaine péremption</th>
                   <th className="right">Prix de vente</th>
                   <th>État</th>
                   <th><span className="sr-only">Actions</span></th>
@@ -130,12 +130,12 @@ export default function Products({ onNewMovement, refreshKey }) {
                           </span>
                         </button>
                       </td>
-                      <td>
+                      <td className="col-cat">
                         <span className="cat"><b style={{ background: p.category_color }} />{p.category_name}</span>
                       </td>
-                      <td><StockBlister quantity={p.quantity} min={p.min_stock} max={p.max_stock} /></td>
+                      <td className="col-level"><StockBlister quantity={p.quantity} min={p.min_stock} max={p.max_stock} /></td>
                       <td className="right num"><strong>{n(p.quantity)}</strong><small className="muted"> / {p.max_stock}</small></td>
-                      <td>
+                      <td className="col-exp">
                         {days == null ? <span className="muted">—</span> : (
                           <span className={`expiry expiry--${expiryTone(days)}`}>{date(p.next_expiry)}</span>
                         )}
@@ -278,16 +278,53 @@ function ProductEditor({ product, categories: initialCategories, suppliers, onCl
     setPhoto({ file, preview: URL.createObjectURL(file) })
   }
 
-  const margin = form.sale_price && form.purchase_price
-    ? (100 * (form.sale_price - form.purchase_price)) / form.sale_price
-    : null
+  // Marge de vente : un champ libre, propre à ce produit (rien n'est mémorisé ni réglé ailleurs).
+  // prix de vente = prix d'achat × (1 + marge ÷ 100). Marge, prix d'achat et prix de vente restent liés :
+  //   - on tape la marge  → le prix de vente se calcule ;
+  //   - on tape le prix de vente → la marge se déduit ;
+  //   - on change le prix d'achat → le prix de vente suit la marge tapée (sinon il ne bouge pas).
+  const [marge, setMarge] = useState(() => {
+    const buy = Number(product.purchase_price)
+    return buy > 0 && Number(product.sale_price) > 0 ? String(+(((product.sale_price / buy) - 1) * 100).toFixed(2)) : ''
+  })
+  const [margeTyped, setMargeTyped] = useState(false) // vrai dès que l'utilisateur tape lui-même la marge
+  const MARGE_ERROR = 'La marge de vente doit être un nombre entre 0 et 200 %.'
+  const margeValue = (v) => {
+    const s = String(v).trim().replace(',', '.')
+    const m = Number(s)
+    return s !== '' && Number.isFinite(m) && m >= 0 && m <= 200 ? m : null
+  }
+  const priceFrom = (buy, m) => (Number(buy) > 0 && m != null ? (Number(buy) * (1 + m / 100)).toFixed(3) : null)
+  const onMarge = (e) => {
+    const v = e.target.value
+    setMarge(v)
+    setMargeTyped(true)
+    const price = priceFrom(form.purchase_price, margeValue(v))
+    if (price) setForm((f) => ({ ...f, sale_price: price }))
+  }
+  const onPurchase = (e) => {
+    const v = e.target.value
+    const price = margeTyped ? priceFrom(v, margeValue(marge)) : null
+    setForm((f) => ({ ...f, purchase_price: v, ...(price ? { sale_price: price } : {}) }))
+  }
+  const onSale = (e) => {
+    const v = e.target.value
+    setForm((f) => ({ ...f, sale_price: v }))
+    setMargeTyped(false)
+    setMarge(Number(form.purchase_price) > 0 && Number(v) > 0 ? String(+(((v / form.purchase_price) - 1) * 100).toFixed(2)) : '')
+  }
 
   async function save(e) {
     e.preventDefault()
-    setSaving(true)
     setErrors({})
+    if (margeTyped && marge.trim() !== '' && margeValue(marge) == null) {
+      setErrors({ marge_vente: [MARGE_ERROR] })
+      return
+    }
+    setSaving(true)
     try {
       const body = { ...form, supplier: form.supplier || null }
+      if (margeTyped && margeValue(marge) != null) body.marge_vente = String(margeValue(marge))
       delete body.lots
       delete body.image
       const saved = await api.saveProduct(body)
@@ -399,10 +436,13 @@ function ProductEditor({ product, categories: initialCategories, suppliers, onCl
           </select>
         </Field>
         <Field label="Prix d'achat (DT)" error={err('purchase_price')}>
-          <input type="number" step="0.001" min="0" value={form.purchase_price} onChange={set('purchase_price')} />
+          <input type="number" step="0.001" min="0" value={form.purchase_price} onChange={onPurchase} />
         </Field>
-        <Field label="Prix de vente (DT)" error={err('sale_price')} hint={margin != null ? `Marge : ${margin.toFixed(1)} %` : null}>
-          <input type="number" step="0.001" min="0" value={form.sale_price} onChange={set('sale_price')} />
+        <Field label="Marge de vente (%)" error={err('marge_vente')} hint="Prix de vente = prix d’achat × (1 + marge ÷ 100). À régler pour chaque produit">
+          <input type="number" step="any" inputMode="decimal" value={marge} onChange={onMarge} placeholder="Ex. 30" />
+        </Field>
+        <Field label="Prix de vente (DT)" error={err('sale_price')}>
+          <input type="number" step="0.001" min="0" value={form.sale_price} onChange={onSale} />
         </Field>
         <Field label="TVA (%)" error={err('tva_rate')} hint="N’importe quel taux (ex. 19 ou 5,5). Le prix de vente est TTC">
           <input type="number" step="0.01" min="0" max="100" list="tva-courantes" value={form.tva_rate} onChange={set('tva_rate')} />

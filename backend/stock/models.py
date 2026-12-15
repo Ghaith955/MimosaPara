@@ -19,6 +19,8 @@ class CompanySettings(models.Model):
     loan_alert_days = models.PositiveIntegerField(default=15)
     # Factures : sans TVA, seuls les prix et le total TTC apparaissent (ni HT, ni TVA, ni dans le QR code).
     show_tva = models.BooleanField(default=False)
+    # Timbre fiscal ajouté à chaque facture fournisseur (montant fixé par la loi de finances, modifiable ici).
+    timbre_fiscal = models.DecimalField(max_digits=6, decimal_places=3, default=Decimal("1.000"))
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -57,6 +59,7 @@ class Category(models.Model):
 
 class Supplier(models.Model):
     name = models.CharField(max_length=120, unique=True)
+    code = models.CharField(max_length=12, blank=True)  # code court (ex. CNP) : se tape à la saisie d'une réception
     contact_name = models.CharField(max_length=120, blank=True)
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
@@ -226,6 +229,11 @@ class StockMovement(models.Model):
             return self.quantity
         return -self.quantity if self.type in self.OUTGOING else self.quantity
 
+    @property
+    def direction(self):
+        """« entree » si le stock augmente, « sortie » s'il diminue."""
+        return "entree" if self.signed_quantity > 0 else "sortie"
+
 
 class Client(models.Model):
     """Client de la parapharmacie. Numéro CLT-00001 attribué automatiquement, jamais réutilisé."""
@@ -313,13 +321,25 @@ class PartnerParapharmacy(models.Model):
 
 
 class Receipt(models.Model):
-    """Bon de réception fournisseur. Brouillon modifiable ; la validation fait entrer le stock."""
+    """Réception d'un document fournisseur : bon de livraison (BL) ou facture.
+
+    Brouillon modifiable ; la validation fait entrer le stock. Une facture porte le timbre fiscal ;
+    les BL se regroupent plus tard dans une facture fournisseur (SupplierInvoice).
+    """
 
     DRAFT = "DRAFT"
     VALIDATED = "VALIDATED"
     STATUSES = [(DRAFT, "Brouillon"), (VALIDATED, "Validé")]
+    BL = "BL"
+    FACTURE = "FACTURE"
+    DOC_TYPES = [(BL, "Bon de livraison"), (FACTURE, "Facture")]
 
     number = models.CharField(max_length=20, unique=True, editable=False)
+    doc_type = models.CharField(max_length=10, choices=DOC_TYPES, default=BL)
+    supplier_ref = models.CharField(max_length=40, blank=True)  # n° imprimé sur le BL ou la facture du fournisseur
+    due_date = models.DateField(null=True, blank=True)
+    paper_total = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)  # net à payer TTC du papier
+    timbre = models.DecimalField(max_digits=6, decimal_places=3, default=Decimal("0"))  # facture seulement
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="receipts", null=True, blank=True)
     date = models.DateField(default=timezone.localdate)
     status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT)
@@ -328,6 +348,9 @@ class Receipt(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     validated_at = models.DateTimeField(null=True, blank=True)
     validated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # Facture fournisseur qui regroupe ce bon (admin) ; vide tant que le bon n'est pas facturé.
+    supplier_invoice = models.ForeignKey("SupplierInvoice", on_delete=models.SET_NULL, null=True, blank=True, related_name="receipts")
+    operator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["-date", "-id"]
@@ -340,12 +363,37 @@ class ReceiptLine(models.Model):
     receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name="lines")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="receipt_lines")
     quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)  # prix d'achat HT du papier
+    discount = models.DecimalField(max_digits=5, decimal_places=2, default=0)  # remise % de la ligne
+    tva_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     lot_number = models.CharField(max_length=40, blank=True)
     expiry_date = models.DateField()
     lot = models.ForeignKey(Lot, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")  # renseigné à la validation
 
     class Meta:
         ordering = ["id"]
+
+
+class SupplierInvoice(models.Model):
+    """Facture d'un fournisseur (admin) : regroupe des bons de réception validés et compare leur total
+    (prix d'achat du jour de la réception) au total imprimé sur la facture papier."""
+
+    number = models.CharField(max_length=40)  # numéro imprimé sur la facture du fournisseur
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="invoices")
+    date = models.DateField(default=timezone.localdate)
+    due_date = models.DateField(null=True, blank=True)
+    paper_total = models.DecimalField(max_digits=12, decimal_places=3)  # net à payer TTC de la facture papier
+    timbre = models.DecimalField(max_digits=6, decimal_places=3, default=Decimal("0"))
+    note = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        constraints = [models.UniqueConstraint(fields=["supplier", "number"], name="supplier_invoice_number_once")]
+
+    def __str__(self):
+        return f"{self.supplier} · {self.number}"
 
 
 class Loan(models.Model):
@@ -421,6 +469,8 @@ class AuditLog(models.Model):
     INVOICE_CANCELLED = "invoice_cancelled"
     PRODUCT_ARCHIVED = "product_archived"
     CATEGORY_CHANGED = "category_changed"
+    SUPPLIER_INVOICE = "supplier_invoice"
+    INVOICE_CHANGED = "invoice_changed"
     ACTIONS = [
         (PRICE_CHANGE, "Changement de prix"),
         (RECEIPT_VALIDATED, "Réception validée"),
@@ -433,6 +483,8 @@ class AuditLog(models.Model):
         (INVOICE_CANCELLED, "Facture annulée"),
         (PRODUCT_ARCHIVED, "Produit archivé"),
         (CATEGORY_CHANGED, "Catégorie ajoutée ou modifiée"),
+        (SUPPLIER_INVOICE, "Facture fournisseur"),
+        (INVOICE_CHANGED, "Facture modifiée"),
     ]
 
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -456,6 +508,7 @@ class UserProfile(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     must_change_password = models.BooleanField(default=False)
+    operator_code = models.CharField(max_length=10, blank=True)  # code opérateur tapé sur les réceptions
 
     def __str__(self):
         return f"Profil de {self.user}"

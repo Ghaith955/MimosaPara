@@ -50,6 +50,7 @@ export default function Users() {
                   <th>Identifiant</th>
                   <th>Nom</th>
                   <th>Rôle</th>
+                  <th>Code opérateur</th>
                   <th>État</th>
                   <th>Dernière connexion</th>
                   <th><span className="sr-only">Actions</span></th>
@@ -61,6 +62,7 @@ export default function Users() {
                     <td className="nowrap"><strong>{u.username}</strong>{u.id === me.id && <small className="muted"> (vous)</small>}</td>
                     <td>{u.full_name}</td>
                     <td><Badge tone={u.role === 'admin' ? 'ok' : 'neutral'}>{u.role_label}</Badge></td>
+                    <td className="num">{u.operator_code || <span className="muted">—</span>}</td>
                     <td>{u.is_active ? <span>Actif</span> : <Badge tone="danger">Désactivé</Badge>}</td>
                     <td className="muted nowrap">{u.last_login ? dateTime(u.last_login) : 'Jamais'}</td>
                     <td className="right nowrap">
@@ -89,7 +91,7 @@ export default function Users() {
 function UserEditor({ user, isSelf, onClose, onSaved }) {
   const toast = useToast()
   const isNew = !user.id
-  const [form, setForm] = useState({ username: '', first_name: '', last_name: '', role: 'vendeuse', password: '', ...user })
+  const [form, setForm] = useState({ username: '', first_name: '', last_name: '', role: 'vendeuse', password: '', operator_code: '', ...user })
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
@@ -100,7 +102,7 @@ function UserEditor({ user, isSelf, onClose, onSaved }) {
     e.preventDefault()
     setSaving(true)
     setErrors({})
-    const body = { id: form.id, first_name: form.first_name, last_name: form.last_name, role: form.role }
+    const body = { id: form.id, first_name: form.first_name, last_name: form.last_name, role: form.role, operator_code: form.operator_code || '' }
     if (isNew) body.username = form.username
     if (form.password) body.password = form.password
     try {
@@ -139,6 +141,10 @@ function UserEditor({ user, isSelf, onClose, onSaved }) {
         </Field>
         <Field label="Nom" error={err('last_name')}>
           <input value={form.last_name} onChange={set('last_name')} maxLength={150} />
+        </Field>
+        <Field label="Code opérateur" error={err('operator_code')} hint="Tapé sur les réceptions pour dire qui a saisi. Ex. R12" span={2}>
+          <input className="recv__code" value={form.operator_code || ''} onChange={(e) => setForm((f) => ({ ...f, operator_code: e.target.value.toUpperCase() }))}
+            maxLength={10} autoComplete="off" spellCheck={false} />
         </Field>
         <Field
           label="Rôle"

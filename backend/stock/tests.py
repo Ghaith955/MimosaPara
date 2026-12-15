@@ -19,7 +19,7 @@ from rest_framework.test import APIClient
 
 from .models import (
     AuditLog, Category, Client, CompanySettings, Invoice, Loan, Lot, PartnerParapharmacy, PriceHistory, Product, Receipt,
-    StockMovement, Supplier, UserProfile,
+    StockMovement, Supplier, SupplierInvoice, UserProfile,
 )
 
 PASSWORD = "Test-password-123"
@@ -666,6 +666,350 @@ class CompanySettingsTests(LoggedIn):
         self.assertEqual(self.api.patch("/api/settings/", {"matricule_fiscal": "0000120/I/P/M/000"}, format="json").status_code, 400)
 
 
+class SellingMarginTests(LoggedIn):
+    """La marge se saisit dans la fiche produit (pas dans les paramètres) et fixe le prix de vente."""
+
+    def setUp(self):
+        super().setUp()
+        self.cat = Category.objects.create(name="C")
+
+    def create(self, **extra):
+        body = {"name": "X", "barcode": f"9{Product.objects.count()}", "category": self.cat.id, **extra}
+        return self.api.post("/api/products/", body, format="json")
+
+    def test_margin_sets_the_sale_price_of_a_new_product(self):
+        r = self.create(purchase_price="12.000", marge_vente="25.5")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["sale_price"]), Decimal("15.060"))  # 12 × 1,255
+        self.assertNotIn("marge_vente", r.data)
+
+    def test_margin_is_validated_in_french(self):
+        for bad in (-1, 200.5, 201, "abc", None):
+            r = self.create(purchase_price="10", marge_vente=bad)
+            self.assertEqual(r.status_code, 400, bad)
+            self.assertEqual(r.data["marge_vente"], ["La marge de vente doit être un nombre entre 0 et 200 %."], bad)
+        self.assertEqual(self.create(purchase_price="10", marge_vente=0).status_code, 201)
+        self.assertEqual(self.create(purchase_price="10", marge_vente=200).status_code, 201)
+
+    def test_explicit_sale_price_is_kept(self):
+        r = self.create(purchase_price="12", marge_vente="25.5", sale_price="20")
+        self.assertEqual(Decimal(r.data["sale_price"]), Decimal("20"))
+
+    def test_no_margin_is_remembered_between_products(self):
+        self.create(purchase_price="10", marge_vente="45")
+        # produit suivant sans marge ni prix de vente : rien n'est calculé à la place de l'utilisateur
+        r = self.create(purchase_price="20")
+        self.assertEqual(Decimal(r.data["sale_price"]), Decimal("0"))
+        # chaque produit a sa propre marge
+        self.assertEqual(Decimal(self.create(purchase_price="20", marge_vente="10").data["sale_price"]), Decimal("22.000"))
+        self.assertEqual(Decimal(self.create(purchase_price="20", marge_vente="100").data["sale_price"]), Decimal("40.000"))
+
+    def test_margin_on_an_existing_product_reprices_only_that_product(self):
+        a = make_product(name="A", purchase_price=Decimal("10"), sale_price=Decimal("99"))
+        b = make_product(name="B", purchase_price=Decimal("10"), sale_price=Decimal("99"))
+        r = self.api.patch(f"/api/products/{a.id}/", {"marge_vente": "40"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual((a.sale_price, b.sale_price), (Decimal("14.000"), Decimal("99")))
+        h = PriceHistory.objects.get(product=a)
+        self.assertEqual((h.field, h.old_price, h.new_price, h.user), (PriceHistory.SALE, Decimal("99"), Decimal("14"), self.user))
+
+    def test_changing_purchase_price_alone_keeps_the_sale_price(self):
+        p = make_product(purchase_price=Decimal("10"), sale_price=Decimal("13"))
+        r = self.api.patch(f"/api/products/{p.id}/", {"purchase_price": "20"}, format="json")
+        self.assertEqual(Decimal(r.data["sale_price"]), Decimal("13"))
+        # purchase + margin together : le prix suit le nouveau prix d'achat
+        r = self.api.patch(f"/api/products/{p.id}/", {"purchase_price": "20", "marge_vente": "50"}, format="json")
+        self.assertEqual(Decimal(r.data["sale_price"]), Decimal("30.000"))
+
+    def test_margin_is_not_a_setting(self):
+        self.assertNotIn("marge_vente", self.api.get("/api/settings/").data)
+        self.assertEqual(self.api.get("/api/settings/margin/").status_code, 404)
+
+
+class EntriesExitsReportTests(LoggedIn):
+    def setUp(self):
+        super().setUp()
+        self.partner = PartnerParapharmacy.objects.create(name="Para El Amen")
+        self.p = make_product(name="Crème")
+        add_lot(self.p, "L1", 20, 300)
+        self.move(product=self.p.id, quantity=4, reason="inventory")          # entrée (ajustement +)
+        self.move(product=self.p.id, quantity=-1, reason="damaged")           # sortie (ajustement −)
+        sell(self.api, self.p, 2)                                             # sortie : vente 2 × 15
+        self.api.post("/api/loans/", {"direction": "OUT", "partner": self.partner.id,
+                                      "lines": [{"product": self.p.id, "quantity": 3}]}, format="json")  # sortie 3 × 10
+        self.today = timezone.localdate().isoformat()
+
+    def test_direction_filter_and_field(self):
+        get = lambda d: self.api.get(f"/api/movements/?direction={d}").data
+        self.assertEqual({m["direction"] for m in get("entree")}, {"entree"})
+        self.assertEqual(sorted(m["quantity"] for m in get("entree")), [4])
+        self.assertEqual(sorted(m["quantity"] for m in get("sortie")), [-3, -2, -1])
+        self.assertEqual(self.api.get("/api/movements/?direction=autre").status_code, 400)
+
+    def test_report_splits_entries_and_exits_with_totals(self):
+        r = self.api.get(f"/api/movements/report/?date_from={self.today}&date_to={self.today}")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(len(r.data["entries"]), 1)
+        self.assertEqual(len(r.data["exits"]), 3)
+        self.assertEqual(r.data["totals"]["entries"]["units"], 4)
+        self.assertEqual(r.data["totals"]["exits"]["units"], 6)  # 1 + 2 + 3, quantités en valeur absolue
+        sale = next(x for x in r.data["exits"] if x["type_label"] == "Vente")
+        self.assertEqual((sale["product"], sale["quantity"], Decimal(sale["unit_price"]), Decimal(sale["amount"])),
+                         ("Crème", 2, Decimal("15"), Decimal("30")))
+        self.assertEqual(r.data["company"]["name"], "Mimosa Para")
+        self.assertFalse(r.data["truncated"])
+
+    def test_report_period_is_checked_and_empty_period_is_empty(self):
+        y = (timezone.localdate() - timedelta(days=2)).isoformat()
+        empty = self.api.get(f"/api/movements/report/?date_from={y}&date_to={y}").data
+        self.assertEqual((empty["entries"], empty["exits"]), ([], []))
+        self.assertEqual(self.api.get(f"/api/movements/report/?date_from={self.today}&date_to={y}").status_code, 400)
+        self.assertEqual(self.api.get("/api/movements/report/").status_code, 400)
+
+
+class ReceiptDocumentTests(LoggedIn):
+    """Réception d'un BL ou d'une facture : prix du papier, totaux, timbre fiscal, contrôle du net à payer."""
+
+    def setUp(self):
+        super().setUp()
+        self.supplier = Supplier.objects.create(name="Centrale Nord")
+        self.p = make_product(name="Crème A", purchase_price=Decimal("10"), tva_rate=Decimal("19"))
+        self.q = make_product(name="Gel B", purchase_price=Decimal("4"), tva_rate=Decimal("7"))
+        self.exp = (timezone.localdate() + timedelta(days=500)).isoformat()
+
+    def post(self, **extra):
+        body = {"supplier": self.supplier.id, "lines": [
+            {"product": self.p.id, "quantity": 10, "expiry_date": self.exp},
+            {"product": self.q.id, "quantity": 5, "unit_price": "3.500", "expiry_date": self.exp}], **extra}
+        return self.api.post("/api/receipts/", body, format="json")
+
+    def test_bl_prices_default_from_product_and_can_be_changed(self):
+        r = self.post(supplier_ref="BL-4471")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["doc_type"], "BL")
+        self.assertEqual(r.data["supplier_ref"], "BL-4471")
+        lines = r.data["lines"]
+        self.assertEqual((Decimal(lines[0]["unit_price"]), Decimal(lines[0]["tva_rate"])), (Decimal("10"), Decimal("19")))
+        self.assertEqual(Decimal(lines[1]["unit_price"]), Decimal("3.5"))  # prix du papier, pas celui de la fiche
+        t = r.data["totals"]  # HT 100 + 17,5 ; TVA 19 + 1,225
+        self.assertEqual((Decimal(t["total_ht"]), Decimal(t["total_tva"])), (Decimal("117.5"), Decimal("20.225")))
+        self.assertEqual(Decimal(r.data["timbre"]), 0)  # un BL n'a pas de timbre
+        self.assertEqual(Decimal(t["total_ttc"]), Decimal("137.725"))
+        self.assertIsNone(t["gap"])
+
+    def test_invoice_adds_the_timbre_from_settings_and_checks_the_paper_total(self):
+        CompanySettings.objects.update_or_create(pk=1, defaults={"timbre_fiscal": Decimal("1.000")})
+        r = self.post(doc_type="FACTURE", supplier_ref="FA-12", paper_total="138.725",
+                      due_date=(timezone.localdate() + timedelta(days=60)).isoformat())
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["timbre"]), Decimal("1"))
+        self.assertEqual(Decimal(r.data["totals"]["total_ttc"]), Decimal("138.725"))
+        self.assertTrue(r.data["totals"]["matches"])
+        wrong = self.api.patch(f"/api/receipts/{r.data['id']}/", {"paper_total": "140"}, format="json")
+        self.assertEqual(Decimal(wrong.data["totals"]["gap"]), Decimal("1.275"))
+        self.assertFalse(wrong.data["totals"]["matches"])
+        back = self.api.patch(f"/api/receipts/{r.data['id']}/", {"doc_type": "BL"}, format="json")
+        self.assertEqual(Decimal(back.data["timbre"]), 0)  # redevenu BL : plus de timbre
+
+    def test_invoice_needs_a_supplier_and_due_date_after_document_date(self):
+        no_sup = self.api.post("/api/receipts/", {"doc_type": "FACTURE", "lines": [
+            {"product": self.p.id, "quantity": 1, "expiry_date": self.exp}]}, format="json")
+        self.assertEqual(no_sup.status_code, 400)
+        self.assertIn("fournisseur", str(no_sup.data))
+        bad_due = self.post(due_date=(timezone.localdate() - timedelta(days=3)).isoformat())
+        self.assertEqual(bad_due.status_code, 400)
+        self.assertIn("échéance", str(bad_due.data))
+
+    def test_validation_uses_the_paper_price_for_the_stock_entry(self):
+        r = self.post()
+        self.assertEqual(self.api.post(f"/api/receipts/{r.data['id']}/validate/").status_code, 200)
+        move = StockMovement.objects.get(receipt_id=r.data["id"], product=self.q)
+        self.assertEqual(move.unit_price, Decimal("3.5"))
+        self.assertTrue(AuditLog.objects.filter(action="receipt_validated", changes__total_ttc="137.725").exists())
+
+    def test_seller_reads_the_timbre_and_admin_sets_it(self):
+        CompanySettings.objects.update_or_create(pk=1, defaults={"timbre_fiscal": Decimal("1.000")})
+        seller = get_user_model().objects.create_user("vendeuse", password=PASSWORD)
+        c = APIClient()
+        c.force_authenticate(seller)
+        self.assertEqual(Decimal(c.get("/api/receipts/defaults/").data["timbre_fiscal"]), Decimal("1"))
+        self.assertEqual(self.api.patch("/api/settings/", {"timbre_fiscal": "0.600"}, format="json").status_code, 200)
+        self.assertEqual(Decimal(c.get("/api/receipts/defaults/").data["timbre_fiscal"]), Decimal("0.6"))
+        self.assertEqual(self.api.patch("/api/settings/", {"timbre_fiscal": "-1"}, format="json").status_code, 400)
+
+
+class SupplierInvoiceTests(LoggedIn):
+    """Facture fournisseur (admin) : regroupe des bons validés et compare au total du papier."""
+
+    def setUp(self):
+        super().setUp()
+        self.supplier = Supplier.objects.create(name="Centrale Nord")
+        self.other = Supplier.objects.create(name="Atlas Dermo")
+        self.p = make_product(name="Crème A", purchase_price=Decimal("10"))
+        self.exp = (timezone.localdate() + timedelta(days=500)).isoformat()
+
+    def validated_receipt(self, qty, supplier=None):
+        r = self.api.post("/api/receipts/", {"supplier": (supplier or self.supplier).id,
+                                             "lines": [{"product": self.p.id, "quantity": qty, "expiry_date": self.exp}]}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.api.post(f"/api/receipts/{r.data['id']}/validate/").status_code, 200)
+        return r.data["id"]
+
+    def invoice(self, ids, total="179.500", api=None, **extra):
+        body = {"supplier": self.supplier.id, "number": "F-218426", "paper_total": total, "receipt_ids": ids, **extra}
+        return (api or self.api).post("/api/supplier-invoices/", body, format="json")
+
+    def test_groups_receipts_and_matches_paper_total(self):
+        a, b = self.validated_receipt(10), self.validated_receipt(5)  # 119 + 59,5 TTC, + 1 de timbre
+        r = self.invoice([a, b], due_date=(timezone.localdate() + timedelta(days=60)).isoformat())
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["total_ht"]), Decimal("150"))
+        self.assertEqual(Decimal(r.data["timbre"]), Decimal("1"))
+        self.assertEqual(Decimal(r.data["computed_total"]), Decimal("179.5"))
+        self.assertEqual(Decimal(r.data["gap"]), 0)
+        self.assertTrue(r.data["matches"])
+        self.assertEqual({x["id"] for x in r.data["receipts"]}, {a, b})
+        self.assertEqual(Receipt.objects.filter(supplier_invoice_id=r.data["id"]).count(), 2)
+        self.assertTrue(AuditLog.objects.filter(action="supplier_invoice").exists())
+
+    def test_gap_is_shown_but_does_not_block(self):
+        a = self.validated_receipt(10)
+        r = self.invoice([a], total="132.500")  # 119 + 1 de timbre = 120
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertFalse(r.data["matches"])
+        self.assertEqual(Decimal(r.data["gap"]), Decimal("12.5"))
+
+    def test_candidates_lists_only_validated_uninvoiced_receipts_of_the_supplier(self):
+        a = self.validated_receipt(10)
+        self.validated_receipt(3, supplier=self.other)
+        draft = self.api.post("/api/receipts/", {"supplier": self.supplier.id,
+                              "lines": [{"product": self.p.id, "quantity": 1, "expiry_date": self.exp}]}, format="json").data["id"]
+        done = self.validated_receipt(2)
+        self.assertEqual(self.invoice([done], total="20").status_code, 201)
+        got = self.api.get(f"/api/supplier-invoices/candidates/?supplier={self.supplier.id}")
+        self.assertEqual([x["id"] for x in got.data], [a])
+        self.assertNotIn(draft, [x["id"] for x in got.data])
+        self.assertEqual(Decimal(got.data[0]["total"]), Decimal("119"))
+        self.assertEqual(self.api.get("/api/supplier-invoices/candidates/").status_code, 400)
+
+    def test_refuses_wrong_supplier_draft_double_invoicing_and_duplicate_number(self):
+        a = self.validated_receipt(10)
+        foreign = self.validated_receipt(4, supplier=self.other)
+        self.assertEqual(self.invoice([foreign]).status_code, 400)
+        draft = self.api.post("/api/receipts/", {"supplier": self.supplier.id,
+                              "lines": [{"product": self.p.id, "quantity": 1, "expiry_date": self.exp}]}, format="json").data["id"]
+        self.assertEqual(self.invoice([draft]).status_code, 400)
+        self.assertEqual(self.invoice([]).status_code, 400)
+        self.assertEqual(self.invoice([a], total="120").status_code, 201)
+        again = self.invoice([a], number="F-2")
+        self.assertEqual(again.status_code, 400)
+        self.assertIn("déjà sur une facture", str(again.data))
+        b = self.validated_receipt(1)
+        dup = self.invoice([b], total="10")
+        self.assertEqual(dup.status_code, 400)
+        self.assertIn("déjà saisie", str(dup.data))
+        self.assertEqual(SupplierInvoice.objects.count(), 1)
+
+    def test_deleting_an_invoice_frees_its_receipts(self):
+        a = self.validated_receipt(10)
+        inv = self.invoice([a], total="120").data["id"]
+        self.assertEqual(self.api.delete(f"/api/supplier-invoices/{inv}/").status_code, 204)
+        self.assertIsNone(Receipt.objects.get(pk=a).supplier_invoice_id)
+        self.assertEqual(len(self.api.get(f"/api/supplier-invoices/candidates/?supplier={self.supplier.id}").data), 1)
+
+    def test_months_summary_and_direct_invoices_are_not_grouped(self):
+        old = self.validated_receipt(10)
+        Receipt.objects.filter(pk=old).update(date=timezone.localdate().replace(day=1) - timedelta(days=1))  # mois dernier
+        self.validated_receipt(5)
+        self.validated_receipt(1)
+        direct = self.api.post("/api/receipts/", {"supplier": self.supplier.id, "doc_type": "FACTURE", "supplier_ref": "FA-9",
+                               "lines": [{"product": self.p.id, "quantity": 2, "expiry_date": self.exp}]}, format="json")
+        self.assertEqual(direct.status_code, 201, direct.data)
+        self.api.post(f"/api/receipts/{direct.data['id']}/validate/")
+        today = timezone.localdate()
+        last = today.replace(day=1) - timedelta(days=1)
+        data = self.api.get(f"/api/supplier-invoices/months/?supplier={self.supplier.id}&year={today.year}").data
+        self.assertEqual(len(data["months"]), 12)
+        self.assertEqual(data["months"][today.month - 1]["count"], 2)  # la facture directe n'y est pas
+        self.assertEqual(Decimal(data["months"][today.month - 1]["total"]), Decimal("71.4"))
+        old_year = self.api.get(f"/api/supplier-invoices/months/?supplier={self.supplier.id}&year={last.year}").data
+        self.assertEqual(old_year["months"][last.month - 1]["count"], 1)
+        self.assertEqual(Decimal(old_year["months"][last.month - 1]["total"]), Decimal("119"))
+        self.assertIn(last.year, data["years"])
+        self.assertEqual(self.api.get(f"/api/supplier-invoices/months/?supplier={self.supplier.id}&year=1990").status_code, 400)
+        cands = self.api.get(f"/api/supplier-invoices/candidates/?supplier={self.supplier.id}").data
+        self.assertNotIn(direct.data["id"], [c["id"] for c in cands])
+        refused = self.invoice([direct.data["id"]])
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("seuls les bons de livraison", str(refused.data))
+        self.assertEqual(self.api.get("/api/supplier-invoices/months/").status_code, 400)
+
+    def test_products_of_the_period_are_summed_per_product(self):
+        q = make_product(name="Gel B", purchase_price=Decimal("4"))
+        a = self.validated_receipt(10)
+        b = self.api.post("/api/receipts/", {"supplier": self.supplier.id, "supplier_ref": "BL-2", "lines": [
+            {"product": self.p.id, "quantity": 5, "unit_price": "10", "discount": "10", "expiry_date": self.exp},
+            {"product": q.id, "quantity": 3, "expiry_date": self.exp}]}, format="json").data["id"]
+        self.api.post(f"/api/receipts/{b}/validate/")
+        old = self.validated_receipt(7)  # hors période
+        Receipt.objects.filter(pk=old).update(date=timezone.localdate() - timedelta(days=40))
+        self.validated_receipt(4, supplier=self.other)  # autre fournisseur
+        today = timezone.localdate()
+        url = (f"/api/supplier-invoices/products/?supplier={self.supplier.id}"
+               f"&date_from={(today - timedelta(days=5)).isoformat()}&date_to={today.isoformat()}")
+        rows = {r["name"]: r for r in self.api.get(url).data}
+        self.assertEqual(set(rows), {"Crème A", "Gel B"})
+        self.assertEqual(rows["Crème A"]["quantity"], 15)
+        self.assertEqual(Decimal(rows["Crème A"]["total_ht"]), Decimal("145"))  # 10 × 10 + 5 × 9
+        self.assertEqual(len(rows["Crème A"]["bl"]), 2)
+        self.assertIn("BL-2", rows["Crème A"]["bl"])
+        self.assertEqual(rows["Gel B"]["quantity"], 3)
+        self.assertEqual(Decimal(rows["Gel B"]["total_ht"]), Decimal("12"))
+        self.assertEqual(self.invoice([a], total="120").status_code, 201)  # facturé : sort de la liste
+        self.assertEqual(self.api.get(url).data[0]["quantity"], 5)
+        self.assertEqual(self.api.get("/api/supplier-invoices/products/").status_code, 400)
+
+    def test_entry_screen_lists_supplier_products_of_the_period_for_the_seller_too(self):
+        a = self.validated_receipt(10)
+        self.invoice([a], total="120")  # même facturé, il reste dans ce que le fournisseur a livré
+        r = self.api.post("/api/receipts/", {"supplier": self.supplier.id, "lines": [
+            {"product": self.p.id, "quantity": 2, "unit_price": "12", "tva_rate": "7", "discount": "5", "expiry_date": self.exp}]}, format="json")
+        self.api.post(f"/api/receipts/{r.data['id']}/validate/")
+        self.api.post("/api/receipts/", {"supplier": self.supplier.id,  # brouillon : ne compte pas
+                      "lines": [{"product": self.p.id, "quantity": 50, "expiry_date": self.exp}]}, format="json")
+        self.validated_receipt(4, supplier=self.other)
+        seller = get_user_model().objects.create_user("vendeuse", password=PASSWORD)
+        c = APIClient()
+        c.force_authenticate(seller)
+        today = timezone.localdate().isoformat()
+        got = c.get(f"/api/receipts/supplier-products/?supplier={self.supplier.id}&date_from={today}&date_to={today}")
+        self.assertEqual(got.status_code, 200)
+        self.assertEqual(len(got.data), 1)
+        row = got.data[0]
+        self.assertEqual(row["quantity"], 12)
+        self.assertEqual(Decimal(row["total_ht"]), Decimal("122.8"))  # 100 + 2 × 12 × 0,95
+        self.assertEqual((Decimal(row["unit_price"]), Decimal(row["tva_rate"]), Decimal(row["discount"])), (Decimal("12"), Decimal("7"), Decimal("5")))
+        old = (timezone.localdate() - timedelta(days=3)).isoformat()
+        self.assertEqual(c.get(f"/api/receipts/supplier-products/?supplier={self.supplier.id}&date_to={old}").data, [])
+        self.assertEqual(c.get("/api/receipts/supplier-products/").status_code, 400)
+
+    def test_admin_only(self):
+        a = self.validated_receipt(10)
+        seller = get_user_model().objects.create_user("vendeuse", password=PASSWORD)
+        c = APIClient()
+        c.force_authenticate(seller)
+        self.assertEqual(c.get("/api/supplier-invoices/").status_code, 403)
+        self.assertEqual(c.get(f"/api/supplier-invoices/candidates/?supplier={self.supplier.id}").status_code, 403)
+        self.assertEqual(c.get(f"/api/supplier-invoices/months/?supplier={self.supplier.id}").status_code, 403)
+        self.assertEqual(c.get(f"/api/supplier-invoices/products/?supplier={self.supplier.id}").status_code, 403)
+        self.assertEqual(self.invoice([a], api=c).status_code, 403)
+        self.assertEqual(SupplierInvoice.objects.count(), 0)
+        anon = APIClient()
+        self.assertIn(anon.get("/api/supplier-invoices/").status_code, (401, 403))
+
+
 class InvoiceDocumentTests(LoggedIn):
     def setUp(self):
         super().setUp()
@@ -750,6 +1094,9 @@ class RoleTests(TestCase):
             ("delete", f"/api/products/{self.p.id}/", None),
             ("post", f"/api/invoices/{inv['id']}/cancel/", None),
             ("delete", f"/api/categories/{self.p.category_id}/", None),
+            ("patch", f"/api/invoices/{inv['id']}/", {"note": "x"}),
+            ("get", "/api/revenue/", None),
+            ("get", "/api/revenue/export/", None),
         ]
         for method, url, body in cases:
             r = getattr(self.v, method)(url, body, format="json")
@@ -1044,3 +1391,162 @@ class CategoryTests(TestCase):
         r = self.v.patch(f"/api/products/{self.p.id}/", {"category": cat["id"]}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["category_name"], "Parfums")
+
+
+class InvoiceEditTests(LoggedIn):
+    """L'admin corrige le client ou la note d'une facture émise ; les lignes et le stock ne bougent pas."""
+
+    def setUp(self):
+        super().setUp()
+        self.p = make_product(sale_price=Decimal("11.900"), tva_rate=Decimal("19"))
+        add_lot(self.p, "L1", 20, 300)
+        self.amel = Client.objects.create(first_name="Amel", last_name="Ben Salah")
+        self.sami = Client.objects.create(first_name="Sami", last_name="Trabelsi")
+        self.inv = self.api.post("/api/invoices/", {"lines": [{"product": self.p.id, "quantity": 2}], "client": self.amel.id},
+                                 format="json").data
+
+    def test_admin_changes_client_and_note_with_audit(self):
+        r = self.api.patch(f"/api/invoices/{self.inv['id']}/", {"client": self.sami.id, "note": "  Remise   accordée "}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["client"]["full_name"], "Sami Trabelsi")
+        self.assertEqual(r.data["note"], "Remise accordée")
+        self.assertEqual(r.data["total"], self.inv["total"])
+        self.assertEqual(r.data["number"], self.inv["number"])
+        self.assertEqual(Lot.objects.get(lot_number="L1").quantity, 18)
+        log = AuditLog.objects.get(action=AuditLog.INVOICE_CHANGED)
+        self.assertEqual(log.changes["client"], [f"{self.amel.number} · Amel Ben Salah", f"{self.sami.number} · Sami Trabelsi"])
+        self.assertEqual(log.changes["note"], ["", "Remise accordée"])
+
+    def test_remove_client_and_no_change_writes_no_log(self):
+        r = self.api.patch(f"/api/invoices/{self.inv['id']}/", {"client": None}, format="json")
+        self.assertIsNone(r.data["client"])
+        self.api.patch(f"/api/invoices/{self.inv['id']}/", {"client": None, "note": ""}, format="json")
+        self.assertEqual(AuditLog.objects.filter(action=AuditLog.INVOICE_CHANGED).count(), 1)
+
+    def test_lines_are_ignored_and_cancelled_invoice_is_locked(self):
+        r = self.api.patch(f"/api/invoices/{self.inv['id']}/", {"lines": [], "number": "X"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(r.data["lines"]), 1)
+        self.api.post(f"/api/invoices/{self.inv['id']}/cancel/")
+        r = self.api.patch(f"/api/invoices/{self.inv['id']}/", {"note": "trop tard"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("annulée", str(r.data))
+
+
+class RevenueTests(LoggedIn):
+    """Recettes : factures émises sur la période, sans les annulées, par jour ou par mois, et CSV."""
+
+    def setUp(self):
+        super().setUp()
+        self.p = make_product(sale_price=Decimal("11.900"), tva_rate=Decimal("19"))
+        self.q = make_product(sale_price=Decimal("10.700"), tva_rate=Decimal("7"))
+        add_lot(self.p, "L1", 50, 300)
+        add_lot(self.q, "L2", 50, 300)
+        self.today = timezone.localdate()
+
+    def sell(self, lines, days_ago=0):
+        inv = self.api.post("/api/invoices/", {"lines": lines}, format="json").data
+        when = timezone.now() - timedelta(days=days_ago)
+        Invoice.objects.filter(pk=inv["id"]).update(created_at=when)
+        return inv
+
+    def get(self, **params):
+        return self.api.get("/api/revenue/", params)
+
+    def test_totals_by_day_without_cancelled(self):
+        self.sell([{"product": self.p.id, "quantity": 2}])                                      # 23.800 TTC
+        self.sell([{"product": self.q.id, "quantity": 1}, {"product": self.p.id, "quantity": 1}])  # 22.600 TTC
+        old = self.sell([{"product": self.p.id, "quantity": 1}], days_ago=40)
+        gone = self.sell([{"product": self.p.id, "quantity": 3}])
+        self.api.post(f"/api/invoices/{gone['id']}/cancel/")
+        day = self.today.isoformat()
+        r = self.get(date_from=day, date_to=day)
+        self.assertEqual(r.status_code, 200, r.data)
+        t = r.data["totals"]
+        self.assertEqual((t["count"], t["items"]), (2, 4))
+        self.assertEqual(Decimal(t["ttc"]), Decimal("46.400"))
+        self.assertEqual(Decimal(t["ht"]) + Decimal(t["tva"]), Decimal("46.400"))
+        self.assertEqual(Decimal(t["average"]), Decimal("23.200"))
+        self.assertEqual(r.data["cancelled"], {"count": 1, "ttc": "35.700"})
+        self.assertEqual([x["rate"] for x in r.data["rates"]], ["7.00", "19.00"])
+        self.assertEqual(len(r.data["rows"]), 1)
+        # La facture d'il y a 40 jours compte quand la période l'inclut
+        r = self.get(date_from=(self.today - timedelta(days=60)).isoformat(), date_to=day, group="month")
+        self.assertEqual(r.data["totals"]["count"], 3)
+        self.assertIn(old["number"], self.api.get("/api/revenue/export/", {
+            "date_from": (self.today - timedelta(days=60)).isoformat(), "date_to": day}).content.decode("utf-8-sig"))
+
+    def test_bad_periods_are_refused(self):
+        self.assertEqual(self.get(date_from="2026-12-10", date_to="2026-12-01").status_code, 400)
+        self.assertEqual(self.get(date_from="hier").status_code, 400)
+        self.assertEqual(self.get(group="year").status_code, 400)
+        r = self.get()  # par défaut : le mois en cours
+        self.assertEqual(r.data["date_from"], self.today.replace(day=1))
+
+    def test_csv_for_excel(self):
+        inv = self.sell([{"product": self.p.id, "quantity": 2}])
+        day = self.today.isoformat()
+        r = self.api.get("/api/revenue/export/", {"date_from": day, "date_to": day})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment;", r["Content-Disposition"])
+        text = r.content.decode("utf-8")
+        self.assertTrue(text.startswith("\ufeff"))
+        self.assertIn(f"{inv['number']};", text)
+        self.assertIn("23,800", text)
+        self.assertIn("Total encaissé", text)
+
+
+class ReceiptOperatorAndDiscountTests(LoggedIn):
+    """Comme l'ancien logiciel : code opérateur, code fournisseur, remise % par ligne, HT par taux de TVA."""
+
+    def setUp(self):
+        super().setUp()
+        self.supplier = Supplier.objects.create(name="Centrale Nord", code="CNP")
+        self.p = make_product(name="Crème A", purchase_price=Decimal("10"), tva_rate=Decimal("19"))
+        self.q = make_product(name="Gel B", purchase_price=Decimal("4"), tva_rate=Decimal("7"))
+        self.exp = (timezone.localdate() + timedelta(days=500)).isoformat()
+        self.seller = get_user_model().objects.create_user("rim", password=PASSWORD, first_name="Rim")
+        UserProfile.objects.update_or_create(user=self.seller, defaults={"operator_code": "R12"})
+
+    def post(self, **extra):
+        body = {"supplier": self.supplier.id, "lines": [
+            {"product": self.p.id, "quantity": 10, "discount": "10", "expiry_date": self.exp},
+            {"product": self.q.id, "quantity": 5, "expiry_date": self.exp}], **extra}
+        return self.api.post("/api/receipts/", body, format="json")
+
+    def test_discount_per_line_and_ht_by_rate(self):
+        r = self.post()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["lines"][0]["subtotal"]), Decimal("90"))  # 10 × 10 − 10 %
+        t = r.data["totals"]
+        self.assertEqual(Decimal(t["total_ht"]), Decimal("110"))
+        self.assertEqual(Decimal(t["total_tva"]), Decimal("18.5"))  # 90 × 19 % + 20 × 7 %
+        self.assertEqual([(Decimal(x["rate"]), Decimal(x["ht"])) for x in t["rates"]],
+                         [(Decimal("7"), Decimal("20")), (Decimal("19"), Decimal("90"))])
+        self.api.post(f"/api/receipts/{r.data['id']}/validate/")
+        mv = StockMovement.objects.get(receipt_id=r.data["id"], product=self.p)
+        self.assertEqual(mv.unit_price, Decimal("9"))  # prix net après remise
+        self.assertEqual(self.post(lines=[{"product": self.p.id, "quantity": 1, "discount": "120",
+                                           "expiry_date": self.exp}]).status_code, 400)
+
+    def test_operator_code(self):
+        r = self.post(operator_code="r12")  # majuscules indifférentes
+        self.assertEqual(r.data["operator_name"], "Rim")
+        r = self.post()
+        self.assertEqual(r.data["operator_name"], "pharmacien")  # vide : le compte connecté
+        bad = self.post(operator_code="ZZ9")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("Code opérateur inconnu", str(bad.data))
+        self.seller.is_active = False
+        self.seller.save()
+        self.assertEqual(self.post(operator_code="R12").status_code, 400)
+
+    def test_codes_are_unique_and_searchable(self):
+        r = self.api.patch(f"/api/users/{self.user.id}/", {"operator_code": "r12"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        r = self.api.patch(f"/api/users/{self.user.id}/", {"operator_code": "ph1"}, format="json")
+        self.assertEqual(r.data["operator_code"], "PH1")
+        r = self.api.post("/api/suppliers/", {"name": "Autre", "code": "cnp"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.post()
+        self.assertEqual(len(self.api.get("/api/receipts/", {"q": "cnp"}).data), 1)

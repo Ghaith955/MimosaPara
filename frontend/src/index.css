@@ -585,6 +585,25 @@ button, a, input, select, label { touch-action: manipulation; }
 .prodcell strong { font-weight: 600; white-space: nowrap; }
 .prodcell small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .prodcell:hover strong { color: var(--officine); }
+/* Tableau des produits : la ligne ne dépasse plus sa carte (cause du défilement horizontal : nom, code-barres et
+   titres de colonnes en « nowrap », soit 1123 px de large). Nom tronqué, titres sur deux lignes, colonnes
+   secondaires masquées quand la place manque ; le conteneur .tablewrap garde son overflow-x en dernier recours. */
+.table--products th { white-space: normal; line-height: 1.25; }
+.table--products .prodcell { max-width: 250px; }
+.table--products .prodcell strong,
+.table--products .prodcell small { overflow: hidden; text-overflow: ellipsis; }
+/* Autres tableaux (ex. « À traiter » du tableau de bord) : le nom et la marque passent à la ligne au lieu d'élargir la carte */
+.table:not(.table--products) .prodcell strong,
+.table:not(.table--products) .prodcell small { white-space: normal; overflow-wrap: anywhere; }
+.table td.wrapok { white-space: normal; }
+@media (max-width: 1400px) { .table--products .col-level { display: none; } }
+@media (max-width: 1150px) { .table--products .col-cat { display: none; } .table--products .prodcell { max-width: 200px; } }
+@media (max-width: 800px) { .table--products .col-exp { display: none; } }
+/* Téléphone : cellules plus serrées ; un tableau encore trop large défile dans sa carte, jamais dans la page */
+@media (max-width: 560px) {
+  .table th, .table td { padding-left: 8px; padding-right: 8px; }
+  .table--products .prodcell { max-width: 170px; }
+}
 
 .brandmark {
   display: grid;
@@ -660,6 +679,13 @@ button, a, input, select, label { touch-action: manipulation; }
   font-size: 14px;
 }
 .segmented button.is-on { background: var(--pine); color: #fff; }
+/* Entrées / sorties + périodes rapides du registre */
+.movebar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.movebar .segmented { max-width: 100%; overflow-x: auto; }
+.movebar .segmented button { white-space: nowrap; }
+.dir { font-weight: 600; }
+.dir--entree { color: var(--officine); }
+.dir--sortie { color: #b04a3d; }
 .select, .field input, .field select, .field textarea {
   height: 42px;
   padding: 0 12px;
@@ -1296,3 +1322,118 @@ button, a, input, select, label { touch-action: manipulation; }
 .newcat input { flex: 1 1 180px; min-width: 0; }
 .newcat__error { flex-basis: 100%; }
 .newcat__open { border: 0; background: none; padding: 0; font-size: 13px; cursor: pointer; margin-top: 6px; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+
+/* Factures fournisseurs (admin) */
+.supinv__filters { display: grid; grid-template-columns: minmax(180px, 1.4fr) repeat(2, minmax(130px, 1fr)); gap: 12px; align-items: end; padding: 16px; border-bottom: 1px solid var(--line-2); }
+.supinv__filters .segmented { grid-column: 1 / -1; justify-self: start; }
+.supinv__check { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--line-2); color: var(--muted); font-weight: 600; font-size: 14px; }
+.supinv__check.is-ok { background: var(--officine-soft); color: var(--pine-2); }
+.supinv__check.is-bad { background: var(--coral-soft); color: #a3362b; }
+.supinv__note { margin: 0; padding: 12px 16px; }
+@media (max-width: 560px) { .supinv__filters { grid-template-columns: 1fr; } }
+
+/* Réceptions : prix d'achat par ligne et choix BL / facture */
+.cellinput--price { width: 96px; }
+.segmented--full { display: flex; width: 100%; }
+.segmented--full button { flex: 1; }
+.supinv__months { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 16px; }
+.supinv__month { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--sheet); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
+.supinv__month small { color: var(--muted); font-size: 12.5px; }
+.supinv__month.is-on { border-color: var(--officine); box-shadow: 0 0 0 3px var(--officine-soft); }
+
+/* Recettes */
+.revenue__kpis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; margin: 14px 0; }
+.revenue__main { display: flex; flex-direction: column; justify-content: center; gap: 6px; background: linear-gradient(160deg, #e7f3ec, var(--sheet) 75%); }
+.revenue__label { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.revenue__big { font-size: clamp(30px, 4vw, 42px); font-weight: 700; color: var(--ink); letter-spacing: -.02em; line-height: 1.1; }
+.revenue__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; margin: 0; }
+.revenue__facts dt { font-size: 12.5px; color: var(--muted); }
+.revenue__facts dd { margin: 2px 0 0; font-size: 17px; font-weight: 650; color: var(--ink); }
+.revenue__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.revenue__title { margin: 0 0 12px; }
+.revenue__barcol { width: 22%; min-width: 90px; }
+.revenue__bar { display: block; height: 8px; border-radius: 99px; background: var(--pine); opacity: .7; }
+.revenue__note { margin-top: 12px; font-size: 13px; }
+.table tfoot th { border-top: 1px solid var(--line-2); background: transparent; }
+@media (max-width: 1180px) {
+  .revenue__grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 980px) {
+  .revenue__kpis, .revenue__grid { grid-template-columns: 1fr; }
+  .revenue__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.invoice-edit__fix { justify-self: start; }
+
+/* Saisie d'une réception (BL ou facture), même ordre que l'ancien logiciel */
+kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  font: 600 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); background: var(--sheet); vertical-align: 1px; }
+.btn kbd { color: inherit; background: transparent; border-color: currentColor; opacity: .75; margin-left: 4px; }
+.recv__keys { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12.5px; color: var(--muted); }
+.recv__head { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px 14px;
+  align-items: start; margin-bottom: 14px; }
+.recv__code { text-transform: uppercase; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.recv__supplier { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px; }
+.recv__picker { display: flex; flex-direction: column; gap: 4px; }
+.recv__pickerhint { font-size: 12.5px; padding: 0 16px 10px; }
+.recv__grid th, .recv__grid td { padding-left: 8px; padding-right: 8px; }
+.recv__grid .recv__qty { background: #eaf6ee; font-weight: 700; }
+.recv__foot { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr) minmax(220px, .8fr); gap: 18px; align-items: start; margin-top: 14px; }
+.recv__totals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.recv__rates, .recv__sums { margin: 0; display: grid; gap: 6px; align-content: start; }
+.recv__rates div, .recv__sums div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 8px; background: var(--paper, #f6f8f4); }
+.recv__rates dt, .recv__sums dt { color: var(--muted); font-size: 13px; }
+.recv__rates dd, .recv__sums dd { margin: 0; font-weight: 650; }
+.recv__sums .is-grand { background: var(--pine); }
+.recv__sums .is-grand dt, .recv__sums .is-grand dd { color: #fff; font-size: 16px; }
+.recv__check { display: grid; gap: 10px; }
+.recv__actions { display: grid; gap: 8px; align-content: start; }
+.recv__facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 16px; margin: 0 0 14px; }
+.recv__facts dt { font-size: 12.5px; color: var(--muted); }
+.recv__facts dd { margin: 2px 0 0; font-weight: 600; }
+@media (max-width: 1280px) {
+  .recv__foot { grid-template-columns: 1fr 1fr; }
+  .recv__actions { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .recv__head, .recv__foot, .recv__totals { grid-template-columns: 1fr; }
+}
+
+/* Facturation des BL : fournisseur + exercice, 12 mois, BL cochés, migration */
+.supinv__head { display: grid; grid-template-columns: minmax(280px, 1.4fr) 140px minmax(180px, 1fr); gap: 12px 14px; margin-bottom: 14px; }
+.supinv__layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; align-items: start; }
+.supinv__monthtable .table td, .supinv__monthtable .table th { padding: 8px 10px; white-space: nowrap; }
+.supinv__monthtable tr.is-empty td { color: var(--muted); }
+.supinv__monthtable tr.is-on td, .supinv__monthtable tr.is-on th, .supinv__bls tr.is-on td { background: #e4f1e8; }
+.supinv__monthtable tr.is-on td:first-child { box-shadow: inset 3px 0 0 var(--pine); font-weight: 650; }
+.supinv__foot { display: grid; grid-template-columns: minmax(170px, .8fr) minmax(190px, .9fr) minmax(0, 2fr) minmax(220px, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
+.supinv__migrate { display: grid; gap: 10px; }
+.supinv__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.supinv__peektotals { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; margin: 12px 0 0; }
+.supinv__peektotals div { display: flex; gap: 8px; }
+.supinv__peektotals dt { color: var(--muted); }
+.supinv__peektotals dd { margin: 0; }
+@media (max-width: 1280px) {
+  .supinv__foot { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 900px) {
+  .supinv__layout, .supinv__head, .supinv__foot { grid-template-columns: 1fr; }
+}
+
+.supplier__code { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: var(--pine); color: #fff; font-size: 12px; letter-spacing: .05em; vertical-align: 2px; }
+.recv__head .field--span2 { grid-column: span 2; }
+.recv__grid .invlines__prod { min-width: 190px; }
+.supinv__bls th, .supinv__bls td { padding-left: 10px; padding-right: 10px; }
+.recv__rates dt, .recv__sums dt { white-space: nowrap; }
+.modal--wide:has(.recv__grid) { width: min(980px, 100%); }
+.supinv__right { display: grid; gap: 14px; min-width: 0; }
+.supinv__prodhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 14px 16px 10px; }
+.supinv__prodhead h2 { margin: 0; font-size: 16px; }
+.supinv__prodhead span { font-size: 13px; }
+.supinv__head { grid-template-columns: minmax(260px, 1.5fr) 110px 150px 150px minmax(140px, 1fr); }
+@media (max-width: 1100px) { .supinv__head { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.recv__delivered { margin-bottom: 14px; }
+.recv__warn { display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; padding: 8px 12px; border-radius: 8px; background: #fdf3e1; color: #7a5212; font-size: 13px; }
+@media (max-width: 1000px) {
+  .recv__foot { grid-template-columns: 1fr; }
+}
